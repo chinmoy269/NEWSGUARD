@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>NewsGuard</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+    <!-- NAVBAR -->
+
+    <nav class="navbar">
+
+        <div class="logo">
+            🛡️ NewsGuard
+        </div>
+
+        <div class="nav-links">
+
+            <a href="/">Home</a>
+
+            <a href="#categories">Categories</a>
+
+            <a href="/detect">Detector</a>
+
+            <a href="#latest">Latest News</a>
+
+        </div>
+
+    </nav>
+
+
+    <!-- HERO SECTION -->
+
+    <section class="hero">
+
+        <div class="hero-content">
+
+            <span class="hero-badge">
+                AI Powered News Intelligence
+            </span>
+
+            <h1>
+                Know the News.
+                <span>Trust the Facts.</span>
+            </h1>
+
+            <p>
+                Explore the latest headlines, discover stories
+                from multiple sources and analyze suspicious
+                news with NewsGuard.
+            </p>
+
+
+            <!-- SEARCH -->
+
+            <form
+                action="/search"
+                method="GET"
+                class="hero-search"
+            >
+
+                <input
+                    type="text"
+                    name="q"
+                    placeholder="Search latest news..."
+                    required
+                >
+
+                <button type="submit">
+                    Search
+                </button>
+
+            </form>
+
+
+            <div class="hero-buttons">
+
+                <a
+                    href="#latest"
+                    class="primary-button"
+                >
+                    Explore News
+                </a>
+
+                <a
+                    href="/detect"
+                    class="secondary-button"
+                >
+                    Check News
+                </a>
+
+            </div>
+
+        </div>
+
+
+        <!-- DECORATIVE PANEL -->
+
+        <div class="hero-visual">
+
+            <div class="visual-card">
+
+                <div class="visual-icon">
+                    📰
+                </div>
+
+                <h3>
+                    Intelligent News Analysis
+                </h3>
+
+                <p>
+                    Read. Analyze. Verify.
+                </p>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- STATS -->
+
+    <section class="stats">
+
+        <div class="stat-card">
+            <h3>24/7</h3>
+            <p>News Updates</p>
+        </div>
+
+        <div class="stat-card">
+            <h3>AI</h3>
+            <p>News Analysis</p>
+        </div>
+
+        <div class="stat-card">
+            <h3>Multi</h3>
+            <p>Source Support</p>
+        </div>
+
+        <div class="stat-card">
+            <h3>Fast</h3>
+            <p>Detection</p>
+        </div>
+
+    </section>
+
+
+    <!-- CATEGORIES -->
+
+    <section
+        class="section"
+        id="categories"
+    >
+
+        <div class="section-heading">
+
+            <div>
+                <span class="section-label">
+                    Explore
+                </span>
+
+                <h2>
+                    News Categories
+                </h2>
+            </div>
+
+            <p>
+                Find stories that matter to you.
+            </p>
+
+        </div>
+
+
+        <div class="category-grid">
+
+            <a
+                href="/?category=general"
+                class="category-card"
+            >
+                <span>🌍</span>
+                <h3>General</h3>
+            </a>
+
+
+            <a
+                href="/?category=business"
+                class="category-card"
+            >
+                <span>💼</span>
+                <h3>Business</h3>
+            </a>
+
+
+            <a
+                href="/?category=technology"
+                class="category-card"
+            >
+                <span>💻</span>
+                <h3>Technology</h3>
+            </a>
+
+
+            <a
+                href="/?category=sports"
+                class="category-card"
+            >
+                <span>🏆</span>
+                <h3>Sports</h3>
+            </a>
+
+
+            <a
+                href="/?category=entertainment"
+                class="category-card"
+            >
+                <span>🎬</span>
+                <h3>Entertainment</h3>
+            </a>
+
+
+            <a
+                href="/?category=science"
+                class="category-card"
+            >
+                <span>🔬</span>
+                <h3>Science</h3>
+            </a>
+
+
+            <a
+                href="/?category=health"
+                class="category-card"
+            >
+                <span>❤️</span>
+                <h3>Health</h3>
+            </a>
+
+
+            <a
+                href="/?category=world"
+                class="category-card"
+            >
+                <span>🌐</span>
+                <h3>World</h3>
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- DETECTOR -->
+
+    <section class="detector-section">
+
+        <div class="detector-content">
+
+            <span class="section-label light-label">
+                NewsGuard Detector
+            </span>
+
+            <h2>
+                Not sure if a story is real?
+            </h2>
+
+            <p>
+                Paste a headline and article into our
+                machine-learning detector and get an
+                instant prediction.
+            </p>
+
+            <a
+                href="/detect"
+                class="detector-button"
+            >
+                Analyze News →
+            </a>
+
+        </div>
+
+
+        <div class="detector-graphic">
+
+            <div class="scan-card">
+
+                <div class="scan-line"></div>
+
+                <div class="shield">
+                    🛡️
+                </div>
+
+                <h3>
+                    News Analysis
+                </h3>
+
+                <p>
+                    ML powered detection
+                </p>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- LATEST NEWS -->
+
+    <section
+        class="section"
+        id="latest"
+    >
+
+        <div class="section-heading">
+
+            <div>
+
+                <span class="section-label">
+                    Stay Updated
+                </span>
+
+                <h2>
+                    Latest News
+                </h2>
+
+            </div>
+
+            <p>
+                Latest stories from trusted news sources.
+            </p>
+
+        </div>
+
+
+        <div class="news-grid">
+
+            {% if news %}
+
+                {% for article in news %}
+
+                <article class="modern-news-card">
+
+
+                    <!-- IMAGE -->
+
+                    <div class="news-image-wrapper">
+
+                        {% if article.image %}
+
+                        <img
+                            src="{{ article.image }}"
+                            alt="{{ article.title }}"
+                            class="news-image"
+                        >
+
+                        {% else %}
+
+                        <div class="image-placeholder">
+                            📰
+                        </div>
+
+                        {% endif %}
+
+
+                        <span class="news-category">
+                            {{ category|capitalize }}
+                        </span>
+
+                    </div>
+
+
+                    <!-- CONTENT -->
+
+                    <div class="news-content">
+
+
+                        {% if article.source %}
+
+                        <div class="news-source">
+
+                            {{ article.source.name }}
+
+                        </div>
+
+                        {% endif %}
+
+
+                        <h3>
+                            {{ article.title }}
+                        </h3>
+
+
+                        {% if article.description %}
+
+                        <p>
+                            {{ article.description }}
+                        </p>
+
+                        {% endif %}
+
+
+                        <div class="news-footer">
+
+
+                            {% if article.publishedAt %}
+
+                            <span>
+                                {{ article.publishedAt }}
+                            </span>
+
+                            {% endif %}
+
+
+                            <!-- VIEW NEWS -->
+
+                            <form
+                                action="/news"
+                                method="POST"
+                            >
+
+                                <input
+                                    type="hidden"
+                                    name="url"
+                                    value="{{ article.url }}"
+                                >
+
+
+                                <input
+                                    type="hidden"
+                                    name="title"
+                                    value="{{ article.title }}"
+                                >
+
+
+                                <input
+                                    type="hidden"
+                                    name="text"
+                                    value="{{ article.description }}"
+                                >
+
+
+                                <textarea
+                                    name="content"
+                                    style="display:none;"
+                                >{{ article.content }}</textarea>
+
+
+                                <input
+                                    type="hidden"
+                                    name="source"
+                                    value="{{ article.source.name }}"
+                                >
+
+
+                                <input
+                                    type="hidden"
+                                    name="source_url"
+                                    value="{{ article.source.url }}"
+                                >
+
+                                <!-- IMAGE URL - ADDED -->
+
+                                <input
+                                    type="hidden"
+                                    name="image"
+                                    value="{{ article.image }}"
+                                >
+
+
+                                <button
+                                    type="submit"
+                                    class="read-button"
+                                >
+                                    Read Article →
+                                </button>
+
+                            </form>
+
+                        </div>
+
+                    </div>
+
+                </article>
+
+                {% endfor %}
+
+
+            {% else %}
+
+                <div class="empty-state">
+
+                    <span>
+                        📰
+                    </span>
+
+                    <h3>
+                        No news available
+                    </h3>
+
+                    <p>
+                        Try refreshing or selecting another category.
+                    </p>
+
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </section>
+
+
+    <!-- FOOTER -->
+
+    <footer>
+
+        <div class="footer-logo">
+            🛡️ NewsGuard
+        </div>
+
+        <p>
+            Intelligent news aggregation and analysis.
+        </p>
+
+        <span>
+            © 2026 NewsGuard
+        </span>
+
+    </footer>
+
+</body>
+
+</html>

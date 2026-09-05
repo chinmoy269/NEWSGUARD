@@ -1,0 +1,23 @@
+# Environment variables - NEVER commit real API keys
+.env
+
+# Python virtual environment
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# OS / Editor junk
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Large training dataset files - see README for how to obtain these.
+# (Fake.csv ~60MB, True.csv ~52MB - too large to keep in git history)
+data/Fake.csv
+data/True.csv
+
+# Flask / logs
+instance/
+*.log
