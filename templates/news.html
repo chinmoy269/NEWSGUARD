@@ -250,95 +250,6 @@
         }
 
 
-        .verify-card {
-
-            padding: 28px;
-
-            border-radius: 24px;
-
-            background:
-                linear-gradient(
-                    145deg,
-                    rgba(37,99,235,.18),
-                    rgba(124,58,237,.18)
-                );
-
-            border:
-                1px solid
-                rgba(147,197,253,.18);
-
-        }
-
-
-        .verify-icon {
-
-            font-size: 45px;
-
-            margin-bottom: 18px;
-
-        }
-
-
-        .verify-card h3 {
-
-            font-size: 21px;
-
-            margin-bottom: 10px;
-
-        }
-
-
-        .verify-card p {
-
-            color: #94a3b8;
-
-            font-size: 13px;
-
-            line-height: 1.6;
-
-        }
-
-
-        .verify-button {
-
-            display: block;
-
-            margin-top: 22px;
-
-            padding: 13px 18px;
-
-            text-align: center;
-
-            border-radius: 12px;
-
-            background:
-                linear-gradient(
-                    135deg,
-                    #2563eb,
-                    #7c3aed
-                );
-
-            font-weight: 700;
-
-            font-size: 14px;
-
-            transition: .3s;
-
-        }
-
-
-        .verify-button:hover {
-
-            transform:
-                translateY(-3px);
-
-            box-shadow:
-                0 10px 30px
-                rgba(37,99,235,.25);
-
-        }
-
-
         .source-card {
 
             margin-top: 20px;
@@ -392,70 +303,6 @@
             font-size: 13px;
 
             word-break: break-word;
-
-        }
-
-
-        .article-bottom {
-
-            margin-top: 35px;
-
-            padding: 30px;
-
-            border-radius: 24px;
-
-            text-align: center;
-
-            background:
-                linear-gradient(
-                    120deg,
-                    rgba(37,99,235,.12),
-                    rgba(236,72,153,.10)
-                );
-
-            border:
-                1px solid
-                rgba(255,255,255,.08);
-
-        }
-
-
-        .article-bottom h3 {
-
-            font-size: 24px;
-
-        }
-
-
-        .article-bottom p {
-
-            margin-top: 8px;
-
-            color: #94a3b8;
-
-            font-size: 14px;
-
-        }
-
-
-        .bottom-button {
-
-            display: inline-block;
-
-            margin-top: 20px;
-
-            padding:
-                12px 22px;
-
-            border-radius: 11px;
-
-            background: white;
-
-            color: #312e81;
-
-            font-weight: 700;
-
-            font-size: 13px;
 
         }
 
@@ -677,80 +524,12 @@
                 </div>
 
 
-                {% if url %}
-
-                <div class="article-bottom">
-
-                    <h3>
-                        Want to verify this news?
-                    </h3>
-
-                    <p>
-                        Analyze this article using the
-                        NewsGuard detection system.
-                    </p>
-
-
-                    <a
-                        href="/detect?title={{ title|urlencode }}&article_url={{ url|urlencode }}"
-                        class="bottom-button"
-                    >
-                        Check This News →
-                    </a>
-
-                </div>
-
-                {% endif %}
-
-
             </article>
 
 
             <!-- SIDEBAR -->
 
             <aside class="article-sidebar">
-
-
-                <!-- VERIFY -->
-
-                <div class="verify-card">
-
-                    <div class="verify-icon">
-                        🛡️
-                    </div>
-
-                    <h3>
-                        Verify This Story
-                    </h3>
-
-                    <p>
-                        Not sure whether this article
-                        is trustworthy? Let NewsGuard
-                        analyze it.
-                    </p>
-
-
-                    {% if url %}
-
-                    <a
-                        href="/detect?title={{ title|urlencode }}&article_url={{ url|urlencode }}"
-                        class="verify-button"
-                    >
-                        Analyze Article
-                    </a>
-
-                    {% else %}
-
-                    <a
-                        href="/detect"
-                        class="verify-button"
-                    >
-                        Open Detector
-                    </a>
-
-                    {% endif %}
-
-                </div>
 
 
                 <!-- SOURCE -->

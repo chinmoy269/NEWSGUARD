@@ -1345,7 +1345,9 @@ def search_bing(
 
 def search_google_news_rss(
     query,
-    max_results=8
+    max_results=8,
+    *,
+    for_detector=False
 ):
     """
     Search Google News using its free RSS feed.
@@ -1357,7 +1359,8 @@ def search_google_news_rss(
     print("----------------------------------------")
     print("GOOGLE NEWS RSS SEARCH")
     print("----------------------------------------")
-    print("Query:", query)
+    if not for_detector:
+        print("Query:", query)
 
     encoded_query = quote_plus(
         query
@@ -1384,6 +1387,9 @@ def search_google_news_rss(
             response.status_code
         )
 
+        if for_detector:
+            response.raise_for_status()
+
         if response.status_code != 200:
 
             print(
@@ -1395,6 +1401,9 @@ def search_google_news_rss(
         root = ET.fromstring(
             response.content
         )
+
+        if for_detector and root.find('channel') is None:
+            raise ValueError('Unexpected news feed format')
 
         results = []
 
@@ -1460,11 +1469,7 @@ def search_google_news_rss(
             # Resolve Google News redirect
             # ------------------------------------------------
 
-            resolved_url = (
-                resolve_google_news_url(
-                    article_url
-                )
-            )
+            resolved_url = article_url if for_detector else resolve_google_news_url(article_url)
 
             # ------------------------------------------------
             # If resolution failed, do NOT pretend Google
@@ -1495,6 +1500,7 @@ def search_google_news_rss(
                 {
                     "title": title,
                     "description": description,
+                    "published": item.findtext("pubDate", ""),
                     "url": resolved_url,
                     "source": {
                         "name": source_name
@@ -1517,6 +1523,8 @@ def search_google_news_rss(
         return results
 
     except ET.ParseError as e:
+        if for_detector:
+            raise
 
         print(
             "Google News RSS XML parsing failed:",
@@ -1526,6 +1534,8 @@ def search_google_news_rss(
         return []
 
     except requests.RequestException as e:
+        if for_detector:
+            raise
 
         print(
             "Google News RSS request failed:",
@@ -1535,6 +1545,8 @@ def search_google_news_rss(
         return []
 
     except Exception as e:
+        if for_detector:
+            raise
 
         print(
             "Google News RSS error:",

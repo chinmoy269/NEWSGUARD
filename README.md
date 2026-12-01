@@ -1,113 +1,22 @@
-# NewsGurad — News Aggregation & Fake News Detection System
+# NewsGuard
 
-**Project Type:** Web-based News Aggregation and Fake News Detection System
-**Development Level:** BCA 3rd Year Student Project
-**Status:** Actively being debugged and improved
+Browse news on the homepage, open articles to read them, or visit **Detector** to search for published coverage.
 
-This document is the full, up-to-date master reference for NewsGurad — what the
-project is, how it's built, and a complete log of every change made to it so
-far, with the reasoning behind each fix.
+## Source search
 
----
+Submit a headline, article text, question, keywords or a public article link at `/detect`. For pasted articles the search uses the opening sentence or headline. For links the server reads the page's headline. An optional screenshot reader uses Tesseract.js in your browser to extract English and Bengali text. Review the words before searching. The first use needs internet access to download the OCR engine and language files.
 
-## 1. What NewsGurad Does
+The detector searches Google News RSS (India edition), shows the actual search terms and compares them with returned headlines. Copies of a story can appear. **MATCH FOUND** means that a headline covers similar terms. **CONTRADICTED** requires an explicit refutation of the submitted wording. Results with mixed labels are shown individually. **NO MATCH FOUND** means the search completed without a qualifying result. An unavailable feed produces an error instead. Search coverage and wording affect all three results.
 
-A user browses or searches for news, opens an article, and NewsGurad
-automatically analyzes whether the article is likely **REAL**, **FAKE**, or
-**UNCERTAIN** — without requiring the user to click an "Analyze" button.
+## Run
 
-The system deliberately does **not** rely on a single ML model. Early testing
-showed that a machine learning classifier alone can confidently mislabel a
-perfectly legitimate article (a real example: a genuine American Cancer
-Society article was flagged FAKE at ~58% confidence) simply because its
-writing style didn't match the model's training data. So NewsGurad combines:
+Install the web dependencies with `python -m pip install -r requirements.txt` and start the app with `python app.py`. The homepage and regular news search use `GNEWS_API_KEY` from the environment or a local `.env`. Detector searches use RSS. The older training scripts and model files are retained separately from the running website.
 
-1. A local, fast ML classifier (style-based signal)
-2. Full article text extraction (so analysis isn't limited to a short snippet)
-3. Cross-source web search for independent evidence
-4. Gemini, given that real evidence, reasoning about whether the article's
-   claims are supported or contradicted
+`POST /api/detect` accepts JSON such as `{"query":"Kolkata Metro timetable"}`. It also accepts the earlier title, text and article_url fields. The response includes status, claim, query and sources with headline, publisher, date, link and match reason.
 
-**Final weighting:** ML = 20%, Evidence Verification = 80%.
+## Earlier project history
 
----
-
-## 2. Technology Stack
-
-| Layer | Technology |
-|---|---|
-| Backend | Python + Flask |
-| Frontend | HTML + CSS + JavaScript + Jinja2 |
-| Machine Learning | TF-IDF + Logistic Regression (scikit-learn, joblib) |
-| News API | GNews API |
-| Article extraction | Trafilatura / custom extraction |
-| AI verification | Google Gemini API (`gemini-3.7-flash`) |
-| Web verification | GNews + Google News RSS |
-
-**Environment:** Python 3.13.5, Windows, `venv`. Flask runs at
-`http://127.0.0.1:5000`.
-
----
-
-## 3. Project Structure
-
-```text
-NewsGurad/
-│
-├── venv/
-│
-├── data/
-│   ├── Fake.csv
-│   └── True.csv
-│
-├── templates/
-│   ├── index.html
-│   ├── news.html
-│   └── detect.html
-│
-├── static/
-│   └── css/
-│       └── style.css
-│
-├── services/
-│   ├── __init__.py
-│   └── news_api.py          ← GNews, Google News RSS, evidence pipeline
-│
-├── ml/
-│   ├── fake_news_detector.py
-│   └── fake_news_model.pkl
-│
-├── article_extractor.py
-├── gemini_verifier.py         ← Gemini evidence-analysis call
-├── .env
-└── app.py                     ← Flask routes, scoring/combination logic
-```
-
----
-
-## 4. How a Detection Runs (End-to-End)
-
-```text
-1. User opens an article
-2. Full article text is downloaded and extracted (Trafilatura)
-3. ML model predicts REAL/FAKE + confidence on the extracted text
-4. In parallel: GNews + Google News RSS are searched for independent
-   evidence about the same claims
-5. Evidence is deduplicated, and articles from the same publisher as the
-   original are excluded (not "independent" evidence)
-6. A simple keyword heuristic gives evidence a rough supporting/
-   contradicting/unclear label
-7. Gemini is given the article + the real evidence, and returns its own
-   REAL / FAKE / UNCERTAIN verdict with a confidence score, reasoning only
-   from what it was actually shown (never inventing facts or sources)
-8. The keyword heuristic and Gemini's verdict are blended into a single
-   "verification score" (Gemini weighted much more heavily — see Fix #9)
-9. ML's score (20%) and the verification score (80%) are combined into a
-   final score
-10. Final score → LIKELY REAL (≥70) / UNCERTAIN (30–70) / LIKELY FAKE (≤30)
-```
-
----
+The following notes describe the previous ML and Gemini implementation.
 
 ## 5. Complete Change Log
 

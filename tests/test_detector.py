@@ -1,0 +1,50 @@
+import unittest
+from unittest.mock import patch
+
+from app import app
+
+
+def headline(title):
+    return {"title": title, "url": "https://example.org/report",
+            "source": {"name": "Daily"}, "published": "Mon, 30 Nov 2026 12:00:00 GMT"}
+
+
+class DetectorTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app.test_client()
+
+    @patch("services.detector_service.search_google_news_rss")
+    def test_get_only_opens_panel(self, lookup):
+        response = self.client.get("/detect?article_url=https://example.org")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b' id="picture"', response.data)
+        lookup.assert_not_called()
+
+    def test_article_page(self):
+        page = self.client.post("/news", data={"title": "Sample", "url": "https://example.org"})
+        self.assertIn(b"Original Source", page.data)
+        self.assertNotIn(b"/detect?title=", page.data)
+
+    @patch("services.detector_service.search_google_news_rss")
+    def test_form_and_legacy_api(self, lookup):
+        lookup.return_value = [headline("Kolkata Metro timetable - Daily")] * 2
+        page = self.client.post("/detect", data={"query": "Kolkata Metro timetable"})
+        self.assertIn(b"MATCH FOUND", page.data)
+        self.assertIn(b"Daily", page.data)
+        result = self.client.post("/api/detect", json={"title": "Kolkata Metro timetable"}).json
+        self.assertEqual(result["status"], "MATCH FOUND")
+        self.assertEqual(len(result["sources"]), 2)
+
+    @patch("services.detector_service.search_google_news_rss")
+    def test_refutation_and_unrelated_results(self, lookup):
+        lookup.return_value = [headline("False claim: City schools close tomorrow")]
+        post = lambda: self.client.post("/api/detect", json={"query": "City schools close tomorrow"})
+        self.assertEqual(post().json["status"], "CONTRADICTED")
+        lookup.return_value = [headline("Basketball finals begin")]
+        self.assertEqual(post().json["status"], "NO MATCH FOUND")
+        lookup.side_effect = OSError()
+        self.assertEqual(post().status_code, 503)
+
+    def test_empty_input_and_private_link(self):
+        for query in ("", "http://127.0.0.1/report"):
+            self.assertEqual(self.client.post("/api/detect", json={"query": query}).status_code, 400)
