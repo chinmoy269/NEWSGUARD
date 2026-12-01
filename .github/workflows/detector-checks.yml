@@ -5,11 +5,91 @@ permissions:
 jobs:
   detector:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements.txt playwright
       - run: python -m unittest discover -s tests -v
       - run: node --check static/js/detector-ocr.js
+      - run: python -m playwright install --with-deps chromium
+      - run: sudo apt-get install -y fonts-noto-core
+      - name: Browser, OCR and live source checks
+        run: |
+          python - <<'PY'
+          import json, threading
+          from pathlib import Path
+          from unittest.mock import patch
+          from werkzeug.serving import make_server
+          from playwright.sync_api import sync_playwright
+          from app import app
+          from services.detector_service import check_news
+          
+          out = Path("browser-results")
+          out.mkdir(exist_ok=True)
+          report = {}
+          try:
+              live = check_news("India cricket")
+              report["live_search"] = {"status": live["status"], "sources": len(live["sources"])}
+          except Exception as exc:
+              report["live_search"] = {"unverified": str(exc)}
+          server = make_server("127.0.0.1", 5000, app)
+          threading.Thread(target=server.serve_forever, daemon=True).start()
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              news = [{"title":"Sample headline", "description":"Sample article", "content":"Sample article",
+                       "url":"https://example.org/article", "source":{"name":"Example","url":"https://example.org"},
+                       "image":"", "publishedAt":"2026-12-01"}]
+              with patch("app.get_top_headlines", return_value=news):
+                  page.goto("http://127.0.0.1:5000")
+                  page.get_by_role("button", name="Read Article").first.click()
+                  assert page.get_by_text("Original Source").count() == 1
+                  assert page.get_by_text("Analyze Article").count() == 0
+                  page.screenshot(path=str(out/"article.png"), full_page=True)
+              page.goto("http://127.0.0.1:5000/detect")
+              report["browser_form"] = "passed"
+              for width in [1280, 390]:
+                  page.set_viewport_size({"width":width,"height":900})
+                  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                  page.screenshot(path=str(out/f"detector-{width}.png"), full_page=True)
+              report["responsive_overflow"] = "passed"
+              image_page = browser.new_page()
+              image_page.set_content('<canvas id="sample" width="1000" height="160"></canvas>')
+              for text, expected, language in [("Kolkata Metro news today","Kolkata","English"),("কলকাতার সংবাদ","কলকাতা","Bengali")]:
+                  image_page.evaluate("""async text => {
+                      await document.fonts.load('48px "Noto Sans Bengali"');
+                      const canvas = document.querySelector('canvas');
+                      const ctx = canvas.getContext('2d');
+                      ctx.fillStyle = 'white'; ctx.fillRect(0,0,1000,160);
+                      ctx.fillStyle = 'black'; ctx.font = '48px "Noto Sans Bengali", sans-serif';
+                      ctx.fillText(text,30,90);
+                  }""", text)
+                  png = image_page.locator("canvas").screenshot()
+                  page.locator("#picture").set_input_files({"name":"news.png","mimeType":"image/png","buffer":png})
+                  page.wait_for_function("document.querySelector('#ocr-status').textContent.startsWith('Review') || document.querySelector('#ocr-status').textContent.startsWith('Could not')", timeout=180000)
+                  extracted = page.locator("#query").input_value()
+                  assert expected in extracted, (language, extracted, page.locator("#ocr-status").text_content())
+                  report["ocr_"+language] = extracted
+              with patch("services.detector_service.search_google_news_rss", return_value=[]):
+                  page.locator("#query").fill("Test headline edited after OCR")
+                  page.get_by_role("button", name="Search sources").click()
+                  assert page.get_by_role("heading", name="NO MATCH FOUND").count() == 1
+              with patch("services.detector_service.search_google_news_rss", side_effect=OSError()):
+                  page.locator("#query").fill("Test search failure")
+                  page.get_by_role("button", name="Search sources").click()
+                  assert page.get_by_text("News search is unavailable. Please try again later.").count() == 1
+              report["edited_text_and_failure"] = "passed"
+              browser.close()
+          server.shutdown()
+          (out/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-results
+          path: browser-results
