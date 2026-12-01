@@ -1,14 +1,9 @@
 """Search news coverage for the lead claim. A match describes coverage only."""
 
-import ipaddress
 import re
-import socket
-import ssl
 import unicodedata
-from urllib.parse import quote, urljoin, urlsplit
+from services.article_reader import ArticleUnavailable, read_article_page
 
-from bs4 import BeautifulSoup
-import urllib3
 
 from services.news_api import search_google_news_rss
 
@@ -23,54 +18,17 @@ REFUTATIONS = (
     r"(?:fact check[: -]+)?(?:false claim|false report)(?: that|:)\s+(.+)",
     r"(?:fact check[: -]+)?(?:the (?:claim|report) that )?(.+?)\s+is (?:false|a hoax|fabricated)[.!]?",
 )
-REDIRECTS = {301, 302, 303, 307, 308}
-
-
 def article_headline(url):
-    """Connect only to a checked public IP, including after redirects."""
-    for _ in range(4):
-        parts = urlsplit(url)
-        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
-            raise ValueError("Enter a public HTTP or HTTPS article link.")
-        port = parts.port or (443 if parts.scheme == "https" else 80)
-        if port != (443 if parts.scheme == "https" else 80):
-            raise ValueError("Use a standard article link or paste its headline.")
-        host = parts.hostname.encode("idna").decode()
-        try:
-            addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-            ips = [ipaddress.ip_address(row[4][0]) for row in addresses]
-            if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
-                raise ValueError("Use a public news article link.")
-            address = str(ips[0])
-            if parts.scheme == "https":
-                pool = urllib3.HTTPSConnectionPool(address, port, server_hostname=host,
-                                                  assert_hostname=host, ssl_context=ssl.create_default_context())
-            else:
-                pool = urllib3.HTTPConnectionPool(address, port)
-            path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~")
-            if parts.query:
-                path += "?" + quote(parts.query, safe="=&%:/?@!$'()*+,;~-._")
-            with pool:
-                with pool.urlopen("GET", path, headers={"Host": parts.netloc, "Accept-Encoding": "identity",
-                                                        "User-Agent": "NewsGuard/1.0"},
-                                  timeout=urllib3.Timeout(connect=3, read=5), retries=False,
-                                  redirect=False, preload_content=False) as response:
-                    if response.status in REDIRECTS and response.headers.get("Location"):
-                        url = urljoin(url, response.headers["Location"])
-                        continue
-                    if response.status != 200 or "html" not in response.headers.get("Content-Type", "").lower():
-                        break
-                    html = response.read(512 * 1024, decode_content=False)
-            soup = BeautifulSoup(html, "html.parser")
-            meta = soup.select_one('meta[property="og:title"][content]')
-            heading = soup.find("h1") or soup.title
-            title = (meta.get("content", "").strip() if meta else "") or (heading.get_text(" ", strip=True) if heading else "")
-            if title:
-                return title
-            break
-        except (OSError, urllib3.exceptions.HTTPError) as exc:
-            raise SearchUnavailable("The article could not be opened. Paste its headline to search.") from exc
-    raise ValueError("Could not read a headline from that link. Paste the headline or article text.")
+    try:
+        soup = read_article_page(url)
+    except ArticleUnavailable as exc:
+        raise SearchUnavailable(str(exc)) from exc
+    meta = soup.select_one('meta[property="og:title"][content]')
+    heading = soup.find("h1") or soup.title
+    title = (meta.get("content", "").strip() if meta else "") or (heading.get_text(" ", strip=True) if heading else "")
+    if title:
+        return title
+    raise ValueError("Paste the article headline to search.")
 
 
 def words(text):

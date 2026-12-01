@@ -1,3 +1,4 @@
+from services.article_reader import article_preview
 from flask import Flask, render_template, request
 
 from services.detector_service import SearchUnavailable, check_news
@@ -189,6 +190,7 @@ def news_details():
         ).strip()
 
 
+    content = article_preview(url, max((content, text), key=len))
     return render_template(
         "news.html",
         title=title,
