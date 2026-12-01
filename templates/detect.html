@@ -7,7 +7,7 @@
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>NewsGuard - Fake News Detector</title>
+    <title>NewsGuard - News Source Detector</title>
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/style.css') }}">
@@ -628,12 +628,12 @@
         <div class="detector-header">
 
             <div class="detector-label">
-                AI NEWS ANALYSIS
+                SOURCE SEARCH
             </div>
 
             <h1>
 
-                Fake News
+                News Source
 
                 <br>
 
@@ -645,8 +645,7 @@
 
             <p>
 
-                Analyze a news article and let NewsGuard
-                estimate whether the content is real or fake.
+                Find published headlines that cover the story you enter.
 
             </p>
 
@@ -676,392 +675,50 @@
                 </h2>
 
 
-                <form
-                    action="/detect"
-                    method="POST"
-                >
-
-
+                <form action="/detect" method="post" id="lookup-form">
                     <div class="input-box">
-
-                        <label for="title">
-                            News Title
-                        </label>
-
-                        <input
-                            type="text"
-                            id="title"
-                            name="title"
-                            value="{{ title }}"
-                            placeholder="Enter the news headline..."
-                        >
-
+                        <label for="query">Headline, article text, link or keywords</label>
+                        <textarea id="query" name="query" required maxlength="20000"
+                            placeholder="Paste a story or describe the event">{{ query }}</textarea>
                     </div>
-
-
                     <div class="input-box">
-
-                        <label for="text">
-                            News Article
-                        </label>
-
-                        <textarea
-                            id="text"
-                            name="text"
-                            placeholder="Paste the news article here..."
-                        >{{ text }}</textarea>
-
+                        <label for="picture">Read text from a news screenshot (optional)</label>
+                        <input type="file" id="picture" accept="image/png,image/jpeg,image/webp">
+                        <p id="ocr-status" aria-live="polite"></p>
                     </div>
-
-
-                    <input
-                        type="hidden"
-                        name="article_url"
-                        value="{{ request.args.get('article_url', '') }}"
-                    >
-
-
-                    <button
-                        type="submit"
-                        class="analyze-button"
-                    >
-
-                        🔍 Analyze News
-
-                    </button>
-
-
+                    <button type="submit" id="search-button" class="analyze-button">🔍 Search sources</button>
                 </form>
-
-
-                {% if extracted_article %}
-
-                <div class="extracted-box">
-
-                    <div class="extracted-label">
-                        Extracted Article
-                    </div>
-
-                    <div class="extracted-text">
-                        {{ extracted_article }}
-                    </div>
-
-                </div>
-
-                {% endif %}
-
-
             </section>
 
-
-            <!-- RESULT CARD -->
-
-            <section class="detector-card result-card">
-
-
-                {% if final_prediction %}
-
-
-                    {% if final_prediction == "LIKELY REAL" %}
-
-                    <div class="result-icon">
-                        🟢
-                    </div>
-
-                    <h2 class="result-title real">
-                        LIKELY REAL
-                    </h2>
-
-                    <p class="result-description">
-
-                        Cross-source verification strongly supports
-                        the submitted news article.
-
-                    </p>
-
-
-                    {% elif final_prediction == "LIKELY FAKE" %}
-
-                    <div class="result-icon">
-                        🔴
-                    </div>
-
-                    <h2 class="result-title fake">
-                        LIKELY FAKE
-                    </h2>
-
-                    <p class="result-description">
-
-                        Cross-source verification and model analysis
-                        indicate that this news may be unreliable.
-
-                    </p>
-
-
-                    {% else %}
-
-                    <div class="result-icon">
-                        🟡
-                    </div>
-
-                    <h2 class="result-title uncertain">
-                        UNCERTAIN
-                    </h2>
-
-                    <p class="result-description">
-
-                        The available evidence is not strong enough
-                        to confidently classify this news.
-
-                    </p>
-
-                    {% endif %}
-
-
-                    <!-- OVERALL RESULT -->
-
-                    <div class="confidence-box">
-
-                        <div class="confidence-header">
-
-                            <span class="confidence-label">
-                                Overall Possibility
-                            </span>
-
-                            <span class="confidence-value">
-
-                                {{ "%.2f"|format(final_score) }}%
-
-                            </span>
-
-                        </div>
-
-
-                        <div class="confidence-bar">
-
-                            <div
-                                class="confidence-fill"
-                                id="overall-fill"
-                                data-score="{{ final_score }}"
-                            ></div>
-
-                        </div>
-
-
-                        <!-- ML RESULT -->
-
-                        <div class="analysis-row">
-
-                            <span class="analysis-name">
-                                🤖 ML Analysis (20%)
-                            </span>
-
-                            <span class="analysis-score">
-
-                                {{ prediction }}
-
-                                —
-
-                                {{ "%.2f"|format(ml_real_score) }}%
-
-                            </span>
-
-                        </div>
-
-
-                        <!-- VERIFICATION RESULT -->
-
-                        <div class="analysis-row">
-
-                            <span class="analysis-name">
-                                🌐 Cross-Source Verification (80%)
-                            </span>
-
-                            <span class="analysis-score">
-
-                                {{ "%.2f"|format(verification_score) }}%
-
-                            </span>
-
-                        </div>
-
-                    </div>
-
-
-                    <!-- SOURCE VERIFICATION -->
-
-                    <div class="verification-section">
-
-                        <div class="verification-title">
-
-                            🌐 Cross-Source Verification
-
-                        </div>
-
-
-                        <div class="source-summary">
-
-                            <div class="source-count">
-
-                                <strong>
-                                    {{ supporting_sources|length }}
-                                </strong>
-
-                                <span>
-                                    Supporting
-                                </span>
-
-                            </div>
-
-
-                            <div class="source-count">
-
-                                <strong>
-                                    {{ contradicting_sources|length }}
-                                </strong>
-
-                                <span>
-                                    Contradicting
-                                </span>
-
-                            </div>
-
-
-                            <div class="source-count">
-
-                                <strong>
-                                    {{ unclear_sources|length }}
-                                </strong>
-
-                                <span>
-                                    Unclear
-                                </span>
-
-                            </div>
-
-                        </div>
-
-
-                        {% if related_articles %}
-
+            <section class="detector-card result-card" aria-live="polite">
+                {% if result %}
+                    <h2 class="result-title">{{ result.status }}</h2>
+                    <p class="analyzed-title">Searched for: {{ result.query }}</p>
+                    {% if result.sources %}
+                        <p class="result-description">Found {{ result.sources|length }} matching headlines.
+                            Open the reports to read their evidence.</p>
                         <div class="source-list">
-
-
-                            {% for article in related_articles %}
-
-                            <div class="source-item">
-
-                                <div>
-
-                                    <div class="source-name">
-
-                                        {{ article.source.name }}
-
-                                    </div>
-
-
-                                    {% if article in supporting_sources %}
-
-                                    <div class="source-status supporting">
-                                        ✓ Supporting
-                                    </div>
-
-                                    {% elif article in contradicting_sources %}
-
-                                    <div class="source-status contradicting">
-                                        ✗ Contradicting
-                                    </div>
-
-                                    {% else %}
-
-                                    <div class="source-status unclear">
-                                        • Unclear
-                                    </div>
-
-                                    {% endif %}
-
-                                </div>
-
-
-                                {% if article.url %}
-
-                                <a
-                                    href="{{ article.url }}"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    class="source-link"
-                                >
-                                    Read Source
-                                </a>
-
-                                {% endif %}
-
-                            </div>
-
+                            {% for item in result.sources %}
+                                <article class="source-item">
+                                    <p class="source-name">{{ item.publisher }}{% if item.date %} · {{ item.date }}{% endif %}</p>
+                                    <a class="source-link" href="{{ item.url }}" target="_blank"
+                                       rel="noopener noreferrer">{{ item.title }}</a>
+                                    <p>{{ item.reason }}</p>
+                                </article>
                             {% endfor %}
-
-
                         </div>
-
-                        {% else %}
-
-                        <p class="ready-text">
-
-                            No related sources were found.
-
-                        </p>
-
-                        {% endif %}
-
-
-                    </div>
-
-
-                    {% if title %}
-
-                    <div class="analyzed-title">
-
-                        Analyzed:
-
-                        {{ title }}
-
-                    </div>
-
+                    {% else %}
+                        <p class="result-description">No matching headline turned up in this search.
+                            Try a name, place or shorter headline.</p>
                     {% endif %}
-
-
                 {% else %}
-
-
-                    <div class="ready-icon">
-                        🛡️
-                    </div>
-
-                    <h2 class="ready-title">
-                        Ready to Analyze
-                    </h2>
-
-                    <p class="ready-text">
-
-                        Enter a news title and article
-                        to see the detection result.
-
-                    </p>
-
-
+                    <div class="ready-icon">📰</div>
+                    <h2 class="ready-title">Check news coverage</h2>
+                    <p class="ready-text">Matching reports and source links will appear here.</p>
                 {% endif %}
-
-
             </section>
-
-
         </div>
-
-
     </main>
-
-
-    <!-- FOOTER -->
 
     <footer>
 
@@ -1080,30 +737,6 @@
     </footer>
 
 
-    <script>
-
-        document.addEventListener("DOMContentLoaded", function () {
-
-            const overallFill =
-                document.querySelector("#overall-fill");
-
-            if (overallFill) {
-
-                const score =
-                    parseFloat(
-                        overallFill.dataset.score || 0
-                    );
-
-                overallFill.style.width =
-                    Math.max(0, Math.min(100, score)) + "%";
-
-            }
-
-        });
-
-    </script>
-
-
+    <script src="{{ url_for('static', filename='js/detector-ocr.js') }}" defer></script>
 </body>
-
 </html>
