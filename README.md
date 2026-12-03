@@ -27,7 +27,7 @@ Open [NewsGuard](http://127.0.0.1:5000). The app runs locally and needs internet
 
 ## Check sources
 
-Open the centered homepage button or the navigation link on other pages. Enter a headline, keywords, a question, article text or a public article URL. Alternatively, upload a screenshot and review the extracted text before submitting. Tesseract.js reads English and Bengali in the browser.
+Select Check sources at the top right of the navigation bar. Enter a headline, keywords, a question, article text or a public article URL. Alternatively, upload a screenshot and review the extracted text before submitting. Tesseract.js reads English and Bengali in the browser.
 
 The server uses the opening line or sentence, or extracts the headline from a link. It sends up to ten search terms to Google News RSS and compares up to 35 returned headlines. Matching uses word overlap and checks numeric terms. Publisher, publication date when available, link and reason appear with each result.
 

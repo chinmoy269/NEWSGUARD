@@ -15,9 +15,7 @@
       <input name="q" type="search" required aria-label="Search news" placeholder="Search news" value="{{ request.args.get('q','') }}">
       <button>Search</button>
     </form>
-    {% if request.endpoint != 'home' or category != 'general' %}
     <a class="check" href="/detect">Check sources</a>
-    {% endif %}
   </nav>
 </header>
 <main class="wrap">{% block body %}{% endblock %}</main>
