@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}News{% endblock %} | NewsGuard</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<header class="mast">
+  <nav class="wrap" aria-label="Main">
+    <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="30" height="30">NewsGuard</a>
+    <form action="/search" role="search">
+      <input name="q" type="search" required aria-label="Search news" placeholder="Search news" value="{{ request.args.get('q','') }}">
+      <button>Search</button>
+    </form>
+    <a class="check" href="/detect">Check sources</a>
+  </nav>
+</header>
+<main class="wrap">{% block body %}{% endblock %}</main>
+<footer class="wrap"><a href="/">NewsGuard</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms &amp; Conditions</a></footer>
+</body>
+</html>

@@ -1,3 +1,5 @@
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 from services.article_reader import article_preview
 from flask import Flask, render_template, request
 
@@ -199,6 +201,7 @@ def news_details():
         source=source,
         source_url=source_url,
         url=url,
+        published=request.values.get('published', ''),
         image=image
     )
 
@@ -235,6 +238,30 @@ def api_detect():
         return {"success": False, "error": str(exc)}, 400
     except SearchUnavailable as exc:
         return {"success": False, "error": str(exc)}, 503
+
+
+@app.template_filter("news_date")
+def news_date(value):
+    if not value:
+        return ""
+    try:
+        date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            date = parsedate_to_datetime(value)
+        except (ValueError, TypeError, OverflowError):
+            return value
+    return date.strftime("%d %b %Y")
+
+
+@app.get("/privacy")
+def privacy():
+    return render_template("privacy.html")
+
+
+@app.get("/terms")
+def terms():
+    return render_template("terms.html")
 
 
 if __name__ == "__main__":
