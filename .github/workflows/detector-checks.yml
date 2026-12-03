@@ -43,13 +43,21 @@ jobs:
               news = [{"title":"Sample headline", "description":"Sample article", "content":"Sample article",
                        "url":"https://example.org/article", "source":{"name":"Example","url":"https://example.org"},
                        "image":"", "publishedAt":"2026-12-01"}]
-              with patch("app.get_top_headlines", return_value=news):
+              with patch("app.get_top_headlines", return_value=news * 6):
                   page.goto("http://127.0.0.1:5000")
+                  for width in [390, 1280]:
+                      page.set_viewport_size({"width": width, "height": 900})
+                      assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                      page.screenshot(path=str(out/f"feed-{width}.png"), full_page=True)
+                  for path in ["/privacy", "/terms", "/static/favicon.svg"]:
+                      assert page.request.get("http://127.0.0.1:5000" + path).ok
                   page.get_by_role("button", name="Read Article").first.click()
+                  assert page.get_by_role("link", name="Read full article").get_attribute("href") == news[0]["url"]
+                  assert "01 Dec 2026" in page.locator("main").inner_text()
                   assert page.get_by_text("Original Source").count() == 1
                   assert page.get_by_text("Analyze Article").count() == 0
                   page.screenshot(path=str(out/"article.png"), full_page=True)
-              page.goto("http://127.0.0.1:5000/detect")
+              page.get_by_role("link", name="Check sources").click()
               report["browser_form"] = "passed"
               for width in [1280, 390]:
                   page.set_viewport_size({"width":width,"height":900})
