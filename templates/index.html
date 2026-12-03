@@ -10,7 +10,7 @@
 {% set publisher = a.source or {} %}
 <article class="story {{ style }}">
   {% if a.image and a.image.startswith(('https://','http://')) %}
-  <img class="photo" src="{{ a.image }}" alt="" onerror="this.remove()" {% if style != 'lead' %}loading="lazy"{% endif %}>
+  <img class="photo" src="{{ a.image }}" alt="" onerror="this.remove()" loading="lazy">
   {% endif %}
   <div>
     <p class="meta">{{ publisher.name or 'Publisher unavailable' }}{% if a.publishedAt %} · {{ a.publishedAt|news_date }}{% endif %}</p>
@@ -25,12 +25,15 @@
   </div>
 </article>
 {% endmacro %}
-{% if news %}
-<div class="front">
-  {{ story(news[0], 'lead') }}
-  <div>{% for a in news[1:4] %}{{ story(a,'brief') }}{% endfor %}</div>
+{% if category == 'general' %}
+<div class="source-action">
+  <a class="check" href="/detect">Check sources</a>
 </div>
-<div class="grid">{% for a in news[4:] %}{{ story(a,'regular') }}{% endfor %}</div>
+{% endif %}
+{% if news %}
+<div class="grid">
+  {% for a in news %}{{ story(a, 'regular') }}{% endfor %}
+</div>
 {% else %}
 <p>No headlines available. Try another topic or search.</p>
 {% endif %}

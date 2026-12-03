@@ -614,58 +614,37 @@ def get_top_headlines(
         "apikey": GNEWS_API_KEY,
     }
 
-    try:
-
-        response = requests.get(
-            url,
-            params=params,
-            headers=HEADERS,
-            timeout=REQUEST_TIMEOUT
-        )
-
-        print(
-            "GNews top headlines response:",
-            response.status_code
-        )
-
-        if response.status_code != 200:
-
-            print(
-                "GNews top headlines error:",
-                response.text[:500]
+    articles = []
+    seen = set()
+    # Keep earlier pages if the provider runs out of results or quota.
+    for page in range(1, 4):
+        try:
+            response = requests.get(
+                url, params={**params, "page": page},
+                headers=HEADERS, timeout=REQUEST_TIMEOUT
             )
+            if response.status_code != 200:
+                break
+            data = response.json()
+        except (requests.RequestException, ValueError):
+            break
+        batch = data.get("articles") if isinstance(data, dict) else None
+        if not isinstance(batch, list) or not batch:
+            break
+        previous_count = len(articles)
+        for item in batch[:10]:
+            if not isinstance(item, dict) or not item.get("title"):
+                continue
+            identity = item.get("url") or item["title"].casefold()
+            if identity not in seen:
+                seen.add(identity)
+                articles.append(item)
+        if len(articles) == previous_count or len(batch) < 10:
+            break
 
-            return []
-
-        data = response.json()
-
-        articles = data.get(
-            "articles",
-            []
-        )
-
-        if articles:
-            _cache_set(cache_key, articles)
-
-        return articles
-
-    except requests.RequestException as e:
-
-        print(
-            "GNews top headlines request failed:",
-            e
-        )
-
-        return []
-
-    except Exception as e:
-
-        print(
-            "GNews top headlines error:",
-            e
-        )
-
-        return []
+    if articles:
+        _cache_set(cache_key, articles)
+    return articles
 
 
 # ============================================================
