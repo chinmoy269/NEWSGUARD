@@ -11,6 +11,11 @@ def headline(title):
 
 class DetectorTests(unittest.TestCase):
     def setUp(self):
+        for mock in (patch("services.news_api.GNEWS_API_KEY", None),
+                     patch.dict("os.environ", {"NEWSGUARD_RSS": ""}),
+                     patch("services.detector_service.read", return_value=[])):
+            mock.start()
+            self.addCleanup(mock.stop)
         self.client = app.test_client()
 
     @patch("services.detector_service.search_google_news_rss")
@@ -33,13 +38,13 @@ class DetectorTests(unittest.TestCase):
         self.assertIn(b"Daily", page.data)
         result = self.client.post("/api/detect", json={"title": "Kolkata Metro timetable"}).json
         self.assertEqual(result["status"], "MATCH FOUND")
-        self.assertEqual(len(result["sources"]), 2)
+        self.assertEqual(len(result["sources"]), 1)
 
     @patch("services.detector_service.search_google_news_rss")
     def test_refutation_and_unrelated_results(self, lookup):
         lookup.return_value = [headline("False claim: City schools close tomorrow")]
         post = lambda: self.client.post("/api/detect", json={"query": "City schools close tomorrow"})
-        self.assertEqual(post().json["status"], "CONTRADICTED")
+        self.assertEqual(post().json["claims"][0]["label"], "Unresolved")
         lookup.return_value = [headline("Basketball finals begin")]
         self.assertEqual(post().json["status"], "NO MATCH FOUND")
         lookup.side_effect = OSError()
@@ -48,3 +53,36 @@ class DetectorTests(unittest.TestCase):
     def test_empty_input_and_private_link(self):
         for query in ("", "http://127.0.0.1/report"):
             self.assertEqual(self.client.post("/api/detect", json={"query": query}).status_code, 400)
+
+    @patch("services.detector_service.search_google_news_rss")
+    def test_evidence_and_ui(self, lookup):
+        parts = ["Kolkata Metro will open on 5 May 2027.",
+                 "কলকাতায় স্কুল বন্ধ থাকবে।",
+                 "Kolkata Metro will open on 6 May 2027."]
+        lookup.return_value = [headline(parts[0])]
+        query = " ".join(parts)
+        with patch("services.detector_service.read", return_value=parts[:2]):
+            page = self.client.post("/detect", data={"query": query})
+            self.assertIn(b"2/3", page.data)
+            self.assertIn(b'href="#claim-2"', page.data)
+            self.assertIn(b'id="source-1"', page.data)
+        with patch("services.detector_service.read", return_value=[
+                parts[0], parts[0].replace("will", "will not"), "কলকাতায় স্কুল বন্ধ থাকবে না।"]):
+            result = self.client.post("/api/detect", json={"query": query}).json
+            self.assertEqual([c["label"] for c in result["claims"]],
+                             ["Mixed", "Contradicted", "Unresolved"])
+
+    @patch("services.news_api.search_google_news_rss")
+    def test_regional_search(self, lookup):
+        title = "বিগ বস বাংলা ফিরছে"
+        lookup.return_value = [headline(title), dict(headline("Bigg Boss Hindi"), url="https://example.org/b")]
+        page = self.client.get("/search?q=Bigg+Boss+Bengali")
+        self.assertIn(title.encode(), page.data)
+        self.assertNotIn(b"Bigg Boss Hindi", page.data)
+        self.assertIn("বিগ বস বাংলা", [c.args[0] for c in lookup.call_args_list])
+
+    @patch("services.detector_service.search_google_news_rss")
+    def test_keywords(self, lookup):
+        lookup.return_value = []
+        page = self.client.post("/detect", data={"query": "Bigg Boss Bangla"})
+        self.assertNotIn(b'aria-label="Claim support"', page.data)

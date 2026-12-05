@@ -13,24 +13,53 @@
   </form>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if result %}
-    <section aria-label="Results">
-      {% if result.sources %}
-      <h2>{{ result.sources|length }} matching headline{{ '' if result.sources|length == 1 else 's' }}</h2>
-      <p class="meta">{{ result.status }}</p>
-      <p>Similar wording can appear in repeated reports. Read each story to assess the claim.</p>
-      {% else %}
-      <h2>NO MATCH FOUND</h2>
-      <p>Try a shorter headline or a specific name.</p>
-      {% endif %}
-      <p class="muted">Search terms: {{ result.query }}</p>
-      {% for item in result.sources %}
-      <article class="result">
-        <p class="meta">{{ item.publisher }}{% if item.date %} · {{ item.date|news_date }}{% endif %}</p>
-        <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
-        <p>{{ item.reason }}</p>
-      </article>
+  <link rel="stylesheet" href="/static/css/findings.css">
+  <section class="findings" aria-labelledby="summary">
+    <h2 id="summary">NewsGuard summary</h2>
+    {% if not result.sources %}<h3>NO MATCH FOUND</h3>{% else %}<p class="meta">{{ result.status }} · Related coverage</p>{% endif %}
+    <p>{{ result.summary }}</p>
+    {% for notice in result.notices %}<p class="muted">{{ notice }}</p>{% endfor %}
+    {% set n = result.claims|length %}
+    {% if n %}
+    <div class="assessment">
+      <svg viewBox="0 0 120 120" width="160" aria-label="Claim support">
+        {% for c in result.claims %}
+        <a href="#claim-{{ loop.index }}" aria-label="Claim {{ loop.index }} {{ c.label }}">
+          <title>Claim {{ loop.index }} · {{ c.label }}</title>
+          <circle class="{{ c.label }}" cx="60" cy="60" r="49" pathLength="100"
+            transform="rotate({{ -90 + 360*loop.index0/n }} 60 60)"
+            stroke-dasharray="{{ 100/n - (1 if n>1 else 0) }} 100"/>
+        </a>
+        {% endfor %}
+        <text x="60" y="59" font-size="22">{{ result.supported }}/{{ n }}</text>
+        <text x="60" y="74" font-size="11">supported</text>
+      </svg>
+      <p>Select a segment to see the claim. Each segment represents one statement. Support means a readable passage agrees with the wording. Unresolved means evidence was insufficient.</p>
+    </div>
+    <ol>{% for c in result.claims %}
+      <li id="claim-{{ loop.index }}" class="{{ c.label }}" tabindex="-1">
+        <strong>{{ c.label }}</strong> · {{ c.text }}
+        {% for r in c.refs %}<a href="#source-{{ r.number }}" aria-label="{{ r.label }} by source {{ r.number }}">[{{ r.number }}]</a> {% endfor %}
+      </li>
+    {% endfor %}</ol>
+    {% endif %}
+    <p class="muted">Strict wording checks can miss paraphrases and context. Related headlines and repeated reports cannot establish accuracy.</p>
+  </section>
+  <section class="findings" aria-labelledby="reports">
+    <h2 id="reports">Sources ({{ result.sources|length }})</h2>
+    {% for item in result.sources %}
+    <article class="result" id="source-{{ loop.index }}" tabindex="-1">
+      <p class="meta">[{{ loop.index }}] {{ item.publisher }} · {{ item.date|news_date or 'Date unavailable' }}</p>
+      <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
+      <p>{{ item.reason }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
+      {% for passage in item.passages %}
+      <details><summary>Claim {{ passage.claim }} · {{ passage.label }} · Read passage</summary>
+        <blockquote>{{ passage.text }}</blockquote>
+      </details>
       {% endfor %}
-    </section>
+    </article>
+    {% else %}<p>No qualifying links. Try a specific place, date or name.</p>{% endfor %}
+  </section>
   {% endif %}
 </section>
 <script src="/static/js/detector-ocr.js" defer></script>

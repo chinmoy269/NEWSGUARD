@@ -1,4 +1,5 @@
 import os
+from functools import lru_cache
 import re
 import time
 import html
@@ -1322,8 +1323,13 @@ def search_bing(
 # GOOGLE NEWS RSS SEARCH
 # ============================================================
 
-def search_google_news_rss(
-    query,
+def search_google_news_rss(query, max_results=8, *, for_detector=False):
+    return _rss(query, int(time.time() // 600), max_results, for_detector=for_detector)
+
+
+@lru_cache(maxsize=128)
+def _rss(
+    query, bucket,
     max_results=8,
     *,
     for_detector=False
@@ -1345,12 +1351,13 @@ def search_google_news_rss(
         query
     )
 
+    language = "bn" if re.search(r"[\u0980-\u09ff]", query) else "en"
     url = (
         "https://news.google.com/rss/search"
         f"?q={encoded_query}"
-        "&hl=en-IN"
+        f"&hl={language}-IN"
         "&gl=IN"
-        "&ceid=IN:en"
+        f"&ceid=IN:{language}"
     )
 
     try:
@@ -1358,7 +1365,7 @@ def search_google_news_rss(
         response = requests.get(
             url,
             headers=HEADERS,
-            timeout=REQUEST_TIMEOUT
+            timeout=6
         )
 
         print(
