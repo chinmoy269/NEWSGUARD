@@ -1,5 +1,6 @@
 """Passage-based, rule-driven comparison. Discovery scores never count as evidence."""
 import re
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -39,8 +40,23 @@ def statement(s):
 
 def paragraphs(page):
     root = page.select_one('[itemprop="articleBody"]') or page.find("article") or page.find("main")
-    if not root:
-        return []
+    if not root or not root.find("p"):
+        for script in page.select('script[type="application/ld+json"]'):
+            try:
+                data = json.loads(script.string or "")
+            except (ValueError, RecursionError):
+                continue
+            nodes = data if isinstance(data, list) else [data]
+            for node in nodes[:50]:
+                if not isinstance(node, dict):
+                    continue
+                graph = node.get("@graph")
+                for entry in [node] + (graph[:50] if isinstance(graph, list) else []):
+                    if isinstance(entry, dict) and isinstance(entry.get("articleBody"), str):
+                        return entry["articleBody"].splitlines()
+        root = page.select_one(".entry-content, .post-content, .elementor-widget-theme-post-content")
+        if not root:
+            return []
     for el in root.select("nav,aside,footer,header,form,script,style,blockquote,figure,[hidden]"):
         el.decompose()
     return list(dict.fromkeys(p.get_text(" ", strip=True) for p in root.select("p") if p.get_text(strip=True)))
@@ -48,7 +64,11 @@ def paragraphs(page):
 
 @lru_cache(maxsize=48)
 def read(url, bucket):
-    return paragraphs(read_article_page(url))[:100]
+    page = read_article_page(url)
+    body = paragraphs(page)
+    if url.startswith("https://www.jiostar.com/news/") and not body:
+        body = [p.get_text(" ", strip=True) for p in page.select("p") if not p.find_parent(["footer", "nav"])]
+    return body[:100]
 
 
 def opposite(s):
@@ -148,7 +168,12 @@ def check_news(value):
                     claim["refs"].append(dict(number=number, label=label))
                     item["passages"].append(dict(claim=i, label=label, text=line))
             sources.append(item)
-            bodies.append(body)
+            snippet = (a.get("description") or "").strip()
+            if not body and a["url"] in tasks and snippet and fold(snippet) != fold(item["title"]):
+                item["reason"] = "Feed description only · Excluded from claim scoring"
+                bodies.append([snippet])
+            else:
+                bodies.append(body)
     for claim in claims:
         labels = {ref["label"] for ref in claim["refs"]}
         label = "Mixed" if len(labels)>1 else next(iter(labels), "Unresolved")

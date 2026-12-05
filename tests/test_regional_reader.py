@@ -1,0 +1,30 @@
+import unittest
+from unittest.mock import patch
+from bs4 import BeautifulSoup
+from services.detector_service import check_news, paragraphs
+
+
+class ReaderTests(unittest.TestCase):
+    @patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "0", "NEWSGUARD_RSS": ""})
+    @patch("services.news_api.GNEWS_API_KEY", "sample")
+    @patch("services.discovery.gnews", return_value=[])
+    @patch("services.detector_service.search_google_news_rss", return_value=[])
+    @patch("services.detector_service.read")
+    def test_host_question(self, read, rss, direct):
+        question = "IS SOURAV GANGULI IS THE HOST OF BIG BOSS BANGLA 2026"
+        read.return_value = ["Sourav Ganguly takes charge as host of Bigg Boss Bangla."]
+        result = check_news(question)
+        self.assertIn("Ganguly", result["summary"])
+        self.assertEqual(result["sources"][0]["publisher"], "JioStar")
+        self.assertEqual({c.args[0] for c in direct.call_args_list}, {"bigg boss bangla", "বিগ বস বাংলা"})
+        read.return_value = []
+        self.assertEqual(check_news(question)["summary_basis"], "Headline only")
+        direct.return_value = [dict(title="Bigg Boss Bangla returns", url="https://example.org/a",
+                                    description="Bigg Boss Bangla will return in August.")]
+        result = check_news("Bigg Boss Bangla will return in August.")
+        self.assertIn("previews", result["summary_basis"])
+        self.assertEqual(result["supported"], 0)
+
+    def test_structured_body(self):
+        page = BeautifulSoup('<script type="application/ld+json">{"articleBody":"Report text"}</script>', "html.parser")
+        self.assertEqual(paragraphs(page), ["Report text"])
