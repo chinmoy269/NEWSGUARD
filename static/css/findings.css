@@ -1,0 +1,17 @@
+.findings { margin:1.5rem 0; padding:clamp(1rem,3vw,2rem); border:1px solid var(--line); background:#181818 }
+.findings h2 { margin-top:0 }
+.assessment { display:flex; align-items:center; flex-wrap:wrap; gap:1.5rem }
+.assessment p { flex:1 1 15rem }
+.assessment text { fill:var(--ink); text-anchor:middle }
+.Supported { --tone:var(--accent) }
+.Contradicted { --tone:#ff897e }
+.Mixed { --tone:#86caff }
+.Unresolved { --tone:#aaa }
+.assessment circle { fill:none; stroke:var(--tone); stroke-width:12; pointer-events:visiblePainted }
+.assessment a:is(:hover,:focus) circle { stroke-width:16 }
+.findings ol { padding-left:1.6rem }
+.findings li { margin-block:.9rem }
+.findings strong { color:var(--tone) }
+.findings :target { outline:2px solid var(--accent); outline-offset:4px; scroll-margin-top:8rem }
+.findings summary { cursor:pointer; padding-block:.5rem }
+.findings blockquote { margin:0; padding-left:1rem; border-left:2px solid var(--accent) }

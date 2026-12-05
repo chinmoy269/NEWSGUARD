@@ -25,6 +25,7 @@
   </div>
 </article>
 {% endmacro %}
+{% for message in notices %}<p role="status">{{ message }}</p>{% endfor %}
 {% if news %}
 <div class="grid">
   {% for a in news %}{{ story(a, 'regular') }}{% endfor %}

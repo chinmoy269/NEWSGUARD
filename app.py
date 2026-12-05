@@ -73,37 +73,13 @@ def search():
         )
 
 
+    from services.discovery import discover
+    from services.news_api import search_google_news_rss
     try:
-
-        # search_news() already returns a LIST of articles
-        # (not a dict with an "articles" key), so use it directly.
-        news = search_news(
-            query
-        )
-
-        if not news:
-
-            print(
-                "Search API Error: no articles returned for query:",
-                query
-            )
-
-
-    except Exception as e:
-
-        print(
-            "Search Error:",
-            e
-        )
-
-        news = []
-
-
-    return render_template(
-        "index.html",
-        news=news,
-        category="search"
-    )
+        news, notices = discover([query[:500]], search_google_news_rss)
+    except (OSError, ValueError) as exc:
+        news, notices = [], [str(exc)]
+    return render_template("index.html", news=news, category="search", notices=notices)
 
 
 # ==================================================
@@ -231,7 +207,9 @@ def api_detect():
     fields = ("query", "title", "text", "article_url")
     if any(key in data and not isinstance(data[key], str) for key in fields):
         return {"success": False, "error": "Input fields must contain text."}, 400
-    query = next((data[key].strip() for key in fields if data.get(key, "").strip()), "")
+    query = (data.get("query", "").strip() or
+             "\n".join(data.get(k, "") for k in ("title", "text")).strip() or
+             data.get("article_url", "").strip())
     try:
         return {"success": True, **check_news(query)}
     except ValueError as exc:

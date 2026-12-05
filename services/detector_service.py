@@ -1,84 +1,163 @@
-"""Search news coverage for the lead claim. A match describes coverage only."""
-
+"""Passage-based, rule-driven comparison. Discovery scores never count as evidence."""
 import re
-import unicodedata
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from urllib.parse import urlsplit
+
 from services.article_reader import ArticleUnavailable, read_article_page
-
-
+from services.discovery import discover, fold, terms
 from services.news_api import search_google_news_rss
 
 
 class SearchUnavailable(Exception):
-    """Source lookup failed before a result could be established."""
+    pass
 
 
-MAX_INPUT = 20000
-STOP = set("a an the is are was were of for in on at to and or with by from as it has have had this that news latest update updates did does do what when where how about please tell me whether".split())
-REFUTATIONS = (
-    r"(?:fact check[: -]+)?(?:false claim|false report)(?: that|:)\s+(.+)",
-    r"(?:fact check[: -]+)?(?:the (?:claim|report) that )?(.+?)\s+is (?:false|a hoax|fabricated)[.!]?",
-)
-def article_headline(url):
-    try:
-        soup = read_article_page(url)
-    except ArticleUnavailable as exc:
-        raise SearchUnavailable(str(exc)) from exc
-    meta = soup.select_one('meta[property="og:title"][content]')
-    heading = soup.find("h1") or soup.title
-    title = (meta.get("content", "").strip() if meta else "") or (heading.get_text(" ", strip=True) if heading else "")
-    if title:
-        return title
-    raise ValueError("Paste the article headline to search.")
+VERB = re.compile(r"\b(is|are|was|were|will|has|have|had|did|does|can|won|went|began|starts?|opens?|closes?|wins?|reports?|says?|announces?|launches|returns?|airs?|resumes?|bans?|[a-z]{3,}ed)\b|হবে|হয়েছে|হয়েছে|থাকবে|করেছে|করল|হলো|হল|আছে|নেই|হচ্ছে|জিতেছে|ফিরছে|চলবে|আসছে|বন্ধ|শুরু", re.I)
+RELATIVE = re.compile(r"\b(today|tomorrow|yesterday|tonight|this|next|last|he|she|they|it)\b|আজ|আগামীকাল|গতকাল", re.I)
+CAUTION = re.compile(r'\b(false|hoax|rumou?r|fake|debunked|unconfirmed|satire|alleged|misleading|fabricated)\b|মিথ্যা|ভুয়া|গুজব|[“”"?]', re.I)
 
 
-def words(text):
-    normalized = unicodedata.normalize("NFKC", text).casefold()
-    # Keep vowel signs and other combining marks in Bengali and other scripts.
-    return "".join(ch if ch.isalnum() or unicodedata.category(ch).startswith("M") else " "
-                   for ch in normalized).split()
+def sentences(s):
+    return [p.strip() for p in re.split(r"[\r\n]+|(?<=[.!?])\s+|(?<=।)", s) if p.strip()]
+
+
+def key(s):
+    s = " ".join(fold(s).rstrip(".!।").split()).replace("’", "'")
+    s = re.sub(r"\bwon't\b", "will not", s)
+    s = re.sub(r"\b(is|are|was|were|has|have|had|did|does)n't\b", r"\1 not", s)
+    s = s.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789"))
+    return re.sub(r"\bbigg boss bengali\b", "bigg boss bangla", s)
+
+
+def statement(s):
+    return (len(s.split()) >= 3 and "?" not in s and VERB.search(key(s))
+            and not re.match(r"^(what|why|when|where|who|how|whether|please|did|does|is|are|will)\b", s, re.I))
+
+
+def paragraphs(page):
+    root = page.select_one('[itemprop="articleBody"]') or page.find("article") or page.find("main")
+    if not root:
+        return []
+    for el in root.select("nav,aside,footer,header,form,script,style,blockquote,figure,[hidden]"):
+        el.decompose()
+    return list(dict.fromkeys(p.get_text(" ", strip=True) for p in root.select("p") if p.get_text(strip=True)))
+
+
+@lru_cache(maxsize=48)
+def read(url, bucket):
+    return paragraphs(read_article_page(url))[:100]
+
+
+def opposite(s):
+    if re.search(r"\b(and|or|if|because|that|only|necessarily|always)\b|[,;:]", s):
+        return None
+    aux = list(re.finditer(r"\b(is|are|was|were|will|did|does|has|have|had) (not )?", s))
+    if len(aux) == 1:
+        a = aux[0]
+        return s[:a.start()] + a[1] + (" " if a[2] else " not ") + s[a.end():]
+    if re.search(r"(হবে|থাকবে|চলবে|করবে)( না)?$", s):
+        return s[:-3] if s.endswith(" না") else s + " না"
+    return None
+
+
+def evidence(claim, title, body):
+    target = key(claim)
+    if RELATIVE.search(target) or len(target) > 500:
+        return {}
+    inverse = opposite(target)
+    found = {}
+    for i, paragraph in enumerate(body):
+        context = title + " " + " ".join(body[max(0, i-1):i+2])
+        cautious = CAUTION.search(context)
+        for line in sentences(paragraph):
+            value = key(line)
+            if value in (f"the claim that {target} is false", f"false claim: {target}",
+                         f"{target} এই দাবি মিথ্যা"):
+                found["Contradicted"] = line
+            elif not cautious:
+                if value == target:
+                    found["Supported"] = line
+                elif value == inverse:
+                    found["Contradicted"] = line
+    return found
 
 
 def check_news(value):
-    if not isinstance(value, str) or not value.strip() or len(value) > MAX_INPUT:
+    if not isinstance(value, str) or not value.strip() or len(value) > 20000:
         raise ValueError("Enter a headline, keywords, article link or up to 20,000 characters of text.")
     value = value.strip()
-    if re.match(r"^(?:https?://|www\.)\S+$", value, re.I):
-        value = article_headline(value if not value.lower().startswith("www.") else "https://" + value)
-    claim = re.split(r"[\r\n]+|(?<=[.!?।])\s+", value, maxsplit=1)[0].strip()
-    tokens = list(dict.fromkeys(word for word in words(claim) if word not in STOP))[:18]
-    if not tokens:
-        raise ValueError("Enter the names, places or event you want to search for.")
-    query = " ".join(tokens[:10])
+    original = ""
+    notes = []
+    if re.fullmatch(r"(?:https?://|www\.)\S+", value, re.I):
+        url = "https://" + value if value.lower().startswith("www.") else value
+        original = (urlsplit(url).hostname or "").removeprefix("www.")
+        try:
+            page = read_article_page(url)
+        except ArticleUnavailable as exc:
+            raise SearchUnavailable(str(exc)) from exc
+        heading = page.find("h1") or page.title
+        meta = page.select_one('meta[property="og:title"][content]')
+        title = heading.get_text(" ", strip=True) if heading else meta["content"] if meta else ""
+        body = paragraphs(page)
+        value = "\n".join([title, *body])
+        if not body:
+            notes.append("Only the submitted headline was readable.")
+        if len(value) > 20000:
+            notes.append("Only the first 20,000 characters of this page were processed.")
+            value = value[:20000].rsplit("\n", 1)[0]
+    parts = list(dict.fromkeys(p for p in sentences(value) if terms(p)))
+    if not parts:
+        raise ValueError("Enter a specific name, place or event.")
+    statements = [p for p in parts if statement(p)]
+    pool = statements or parts
+    chosen = pool if len(pool) <= 6 else [pool[i*(len(pool)-1)//5] for i in range(6)]
+    if len(pool) > 6:
+        notes.append(f"Selected 6 of {len(pool)} candidates across the text. Submit smaller batches to check the rest.")
+    if statements and len(statements) < len(parts):
+        notes.append(f"{len(parts)-len(statements)} other lines or sentences were outside the claim count.")
+    claims = [dict(text=p, refs=[], label="Unresolved") for p in chosen] if statements else []
     try:
-        articles = search_google_news_rss(query, max_results=35, for_detector=True)
-    except Exception as exc:
+        items, warnings = discover(list(dict.fromkeys(chosen+[parts[0]])), search_google_news_rss, checker=True)
+    except OSError as exc:
         raise SearchUnavailable("News search is unavailable. Please try again later.") from exc
-
     sources = []
-    claim_words = words(claim)
-    for item in articles:
-        url = item["url"]
-        if not url.lower().startswith(("https://", "http://")):
-            continue
-        publisher = item["source"]["name"]
-        headline = item["title"].removesuffix(" - " + publisher)
-        headline_terms = set(words(headline))
-        overlap = [word for word in tokens if word in headline_terms]
-        if len(overlap) * 3 < len(tokens) * 2 or len(overlap) < min(2, len(tokens)):
-            continue
-        if any(word.isdigit() and word not in headline_terms for word in tokens):
-            continue
-        reason = "Shared headline terms: " + ", ".join(overlap)
-        label = "MATCH FOUND"
-        for pattern in REFUTATIONS:
-            explicit = re.fullmatch(pattern, headline, flags=re.I)
-            if explicit and len(tokens) >= 2 and words(explicit.group(1)) == claim_words:
-                label = "CONTRADICTED"
-                reason = "This headline explicitly calls the submitted claim false."
-                break
-        sources.append({"title": item["title"], "publisher": publisher, "url": url,
-                        "date": item["published"], "reason": reason, "label": label})
-    status = "NO MATCH FOUND"
-    if sources:
-        status = "CONTRADICTED" if all(s["label"] == "CONTRADICTED" for s in sources) else "MATCH FOUND"
-    return {"status": status, "claim": claim, "query": query, "sources": sources}
+    groups = {}
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        tasks = {}
+        for a in items:
+            if claims and a["host"] != "news.google.com" and a["host"].removeprefix("www.") != original and len(tasks) < 8:
+                tasks[a["url"]] = workers.submit(read, a["url"], int(time.time()//600))
+        for a in items:
+            number = len(sources)+1
+            body = []
+            if a["url"] in tasks:
+                try:
+                    body = tasks[a["url"]].result()
+                except (ArticleUnavailable, ValueError, OSError):
+                    pass
+            item = {k: a[k] for k in ("publisher", "date", "title", "url")}
+            group = groups.setdefault(fold(a["title"]), number)
+            item.update(group=group, passages=[], label="MATCH FOUND",
+                        reason="Article text checked" if body else "Headline only")
+            for i, claim in enumerate(claims, 1):
+                for label, line in evidence(claim["text"], a["title"], body).items():
+                    claim["refs"].append(dict(number=number, label=label))
+                    item["passages"].append(dict(claim=i, label=label, text=line))
+            sources.append(item)
+    summary = []
+    for claim in claims:
+        labels = {ref["label"] for ref in claim["refs"]}
+        label = "Mixed" if len(labels)>1 else next(iter(labels), "Unresolved")
+        claim["label"] = label
+        phrase = {"Supported": "Reporting supports", "Contradicted": "Reporting disputes",
+                  "Mixed": "Reports disagree on", "Unresolved": "NewsGuard could not establish"}[label]
+        summary.append(f'{phrase} the statement “{claim["text"][:200]}{"…" if len(claim["text"])>200 else ""}”.')
+    if not claims:
+        summary.append(f'NewsGuard found {len(sources)} related links for “{parts[0][:150]}”. '
+                       'For a claim check, enter a complete statement with a specific place and date.')
+    return dict(status="MATCH FOUND" if sources else "NO MATCH FOUND", claim=value,
+                query=" ".join(terms(parts[0])[:10]), claims=claims, sources=sources,
+                supported=sum(c["label"]=="Supported" for c in claims),
+                summary=" ".join(summary), notices=notes+warnings)
