@@ -86,3 +86,25 @@ class DetectorTests(unittest.TestCase):
         lookup.return_value = []
         page = self.client.post("/detect", data={"query": "Bigg Boss Bangla"})
         self.assertNotIn(b'aria-label="Claim support"', page.data)
+
+    @patch("services.news_api.GNEWS_API_KEY", "test-only")
+    @patch("services.discovery.gnews", return_value=[])
+    @patch("services.detector_service.search_google_news_rss")
+    def test_checker_regional_search(self, rss, direct):
+        for query, title in [("Bigg Boss Bengali", "বিগ বস বাংলা ফিরছে"),
+                             ("বিগ বস বাংলা", "Bigg Boss Bangla returns")]:
+            rss.return_value = [headline(title)]
+            page = self.client.post("/detect", data={"query": query})
+            self.assertIn(title.encode(), page.data)
+            self.assertIn(b"Headline only", page.data)
+        direct.reset_mock()
+        rss.reset_mock()
+        result = self.client.post("/api/detect", json={
+            "query": "The channel announced its schedule. Bigg Boss Bangla will return on Friday."
+        }).json
+        self.assertEqual(result["supported"], 0)
+        self.assertEqual(result["status"], "MATCH FOUND")
+        self.assertEqual({c.args[:2] for c in direct.call_args_list}, {
+            ("bigg boss bangla will return friday", "en"),
+            ("বিগ বস বাংলা will return friday", "bn")})
+        self.assertIn("bigg boss bengali will return friday", [c.args[0] for c in rss.call_args_list])

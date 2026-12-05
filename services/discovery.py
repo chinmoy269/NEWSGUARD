@@ -87,15 +87,17 @@ def discover(parts, rss, checker=False):
         if url.startswith("https://"):
             jobs.append(("Publisher feed", feed, (url, bucket)))
     if api.GNEWS_API_KEY:
-        direct = [(q, "bn" if bn(q) else "en") for q in queries]
-        if len(direct) == 1 and not bn(queries[0]):
-            direct.append((queries[0], "bn"))
-        for q, lang in direct[:2]:
-            if checker:
-                q = " ".join(q.split()[:4])
+        # Reserve one request per language. Prefer a regional alias pair
+        # even when the regional statement comes later in an article.
+        pairs = [variants(part) for part in parts]
+        pair = next((v for v in pairs if len(v) == 2), None)
+        english = pair[0] if pair else next((q for q in queries if not bn(q)), queries[0])
+        bengali = pair[1] if pair else next((q for q in queries if bn(q)), queries[0])
+        for q, lang in ((english, "en"), (bengali, "bn")):
             jobs.append(("GNews", gnews, (q, lang, bucket)))
-    if "bigg boss bangla" in queries[0]:
-        queries.append(queries[0].replace("bigg boss bangla", "bigg boss bengali"))
+    for q in list(queries):
+        if "bigg boss bangla" in q:
+            queries.append(q.replace("bigg boss bangla", "bigg boss bengali"))
     if checker:
         queries.append("site:gov.in " + " ".join(queries[0].split()[:4]))
     for q in list(queries):

@@ -31,6 +31,8 @@ Select Check sources at the top right of the navigation bar. Enter a headline, k
 
 NewsGuard scans the submission for statement-like sentences using English and Bengali verb rules. It samples up to six across long inputs and reports omissions. Keywords and questions can retrieve links without a chart. URL input uses the heading and readable article paragraphs (20,000 characters maximum).
 
+Check Sources shares homepage regional aliases and search providers. Optional GNews queries use the same ten-term limit and reserve one request per language. Alias expansion helps find coverage across scripts. It does not translate or verify a passage.
+
 Discovery interleaves related headlines for selected statements. It uses up to 14 Google News RSS searches (including shorter terms and a gov.in query when within budget), up to two optional GNews searches and optional publisher feeds. Search responses and publisher paragraphs use bounded caches with ten-minute reuse windows. Partial failures appear as notices.
 
 Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTPS RSS 2.0 feed URLs you have permission to use. Only recent feed items are searched. No publisher feeds are enabled by default. Use a free GNews account or omit the key. No paid model or search subscription is required.
