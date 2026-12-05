@@ -264,7 +264,7 @@ NEGATIVE = re.compile(r"\b(no|not|never|denied|false|untrue)\b|n['’]t\b|(?:^|\
 
 
 HEDGE = re.compile(r"\b(should|could|might|would|reportedly|alleged|rumou?rs?|unconfirmed|"
-                   r"speculat\w*|propos\w*|expected|likely|predict\w*|may (?!\d)|warns? against|"
+                   r"speculat\w*|propos\w*|expected|likely|predict\w*|(?-i:may) (?!\d)|warns? against|"
                    r"in talks|best fit|tipped)\b|গুজব|জল্পনা|সম্ভাব|উচিত|পারে", re.I)
 DISPUTE = re.compile(r"disagree|conflict|disput|differ|contradict|মতভেদ|বিরোধ|ভিন্ন", re.I)
 
@@ -402,6 +402,11 @@ def summarize(value, has_claims, sources, bodies):
             chunks.extend((r["text"], [r]) for r in conflict)
     elif chunks:
         basis = "Local model answer · Check the cited passages"
+    elif question and records and note.startswith((
+            "Only previews", "These passages", "The cited passages", "The passages")):
+        basis = "Insufficient evidence · " + note.strip()
+        chunks = [("I couldn’t confirm an answer from the available reporting. "
+                   "The linked passages show what was reported.", records[:2])]
     elif records:
         basis = note + "Related report excerpts · No generated answer"
         seen = set()

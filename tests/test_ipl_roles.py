@@ -19,6 +19,7 @@ class RoleTests(TestCase):
         self.assertIn("Sample Player", result["summary"])
         self.assertEqual(result["sources"][0]["summary_quotes"], ["Captain Sample Player"])
         self.assertTrue(current_captain("Is Sample Player the captain of KKR?")["summary"].startswith("Yes"))
+        self.assertIn("Sample Player", current_captain("Hardik Pandya is a captain of KKR.")["summary"])
         for q in ("Who was KKR captain?", "Who is KKR captain in 2027?", "Is he vice captain of KKR?"):
             self.assertIsNone(current_captain(q))
         listing.cache_clear()
@@ -34,5 +35,6 @@ class RoleTests(TestCase):
         self.assertIn("Only previews", summarize(query, False, sources, body)["summary_basis"])
         model.assert_not_called()
         sources[0]["reason"] = "Article text checked"
+        body = [["KKR announced the captain at the press conference."]]
         model.return_value = [dict(text="Yes.", ids=[9])]
         self.assertIn("invalid citation", summarize(query, False, sources, body)["summary_basis"])

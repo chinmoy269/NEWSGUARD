@@ -111,6 +111,9 @@ def discover(parts, rss, checker=False):
             words = [w for w in english.split() if w not in
                      {"will", "can", "could", "should", "happened", "recently"}]
             focus = " ".join(words[:2]) or english
+            location = re.search(r"\b(?:in|near|across)\s+([A-Z][a-z]+(?: [A-Z][a-z]+){0,2})", parts[0])
+            if location and words:
+                focus = " ".join(dict.fromkeys([words[0], *terms(location[1])]))
             direct = [(english, lang, False), (focus, lang, True)]
         for q, lang, worldwide in direct:
             if checker and ("?" in parts[0] or re.match(
