@@ -58,3 +58,40 @@ class SummaryTests(unittest.TestCase):
                 result = summarize(question, False, sources, bodies)
                 self.assertIn("failed validation", result["summary_basis"])
                 self.assertLessEqual(len(result["summary"].split()),100)
+
+    def test_wrong_year_and_swapped_month(self):
+        from services.story_summary import excerpts, validate
+        rows = [dict(title="Metro opening 2025", date="2026-01-01")]
+        self.assertEqual(excerpts("Metro opening 2026", rows, [["Metro opens in May."]]), [])
+        refs = [dict(text="Metro opens on 6 May and closes on 7 June.")]
+        with self.assertRaises(ValueError):
+            validate([dict(text="Metro opens on 6 June.", ids=[1])], refs)
+        validate([dict(text="৬ মে", ids=[1])], refs)
+
+    @patch("services.story_summary.chat")
+    def test_review_and_cache(self, chat):
+        from services.story_summary import reviewed
+        import json
+        reviewed.cache_clear()
+        data = json.dumps(dict(question="Is Metro open?", passages=[
+            dict(id=1,text="Metro is open."), dict(id=2,text="Metro remains closed.")]))
+        chat.side_effect = [dict(sentences=[dict(text="Yes.", ids=[1])]), dict(approved=False),
+                            dict(sentences=[dict(text="Reports disagree.", ids=[1,2])]), dict(approved=True)]
+        with self.assertRaises(ValueError):
+            reviewed(data, 1)
+        self.assertEqual(reviewed(data, 1), reviewed(data, 1))
+        self.assertEqual(chat.call_count, 4)
+        reviewed.cache_clear()
+
+    def test_reversed_negation(self):
+        from services.story_summary import validate
+        for answer, passage in [("No, he is not hosting.", "He is the host."),
+                                ("Yes, he is hosting.", "He is not the host.")]:
+            with self.assertRaises(ValueError):
+                validate([dict(text=answer, ids=[1])], [dict(text=passage)])
+
+    def test_omitted_opposite(self):
+        from services.story_summary import validate
+        with self.assertRaises(ValueError):
+            validate([dict(text="Metro is open.", ids=[1])],
+                     [dict(text="Metro is open."), dict(text="Metro is not open.")])

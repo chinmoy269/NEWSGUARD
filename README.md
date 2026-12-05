@@ -64,3 +64,5 @@ Send JSON to `POST /api/detect`, for example `{"query":"Kolkata Metro timetable"
 Run `python -m unittest discover -s tests -v` in the activated environment. The pull-request workflow also checks JavaScript syntax, Chromium navigation, mobile and desktop widths, bilingual OCR and error handling. It records a live RSS lookup and uploads screenshots and a report. Feed tests use sample data.
 
 When a direct page cannot be read, feed descriptions may inform the summary with a preview label. They never count toward claim support. For 2026 Bigg Boss Bangla host searches a curated JioStar announcement link is also tried. Its text must be retrieved at runtime.
+
+Summary selection filters conflicting explicit years and caps selected passage records at approximately 10,000 characters. Generation checks common English and Bengali day/month pairs and asks the same local model to review citations, contradictions and relevance. This second pass adds latency and can repeat the first pass's mistakes. Rejected answers fall back to excerpts. Up to 32 successful answers are cached in memory by prompt and evidence in ten-minute windows.

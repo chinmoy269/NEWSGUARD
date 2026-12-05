@@ -28,14 +28,18 @@ def fold(s):
     return unicodedata.normalize("NFC", s.casefold())
 
 
+PATTERNS = [(re.compile(r"(?<!\w)(?:" + "|".join(
+    re.escape(fold(x)) for x in sorted(group, key=len, reverse=True)) + r")(?!\w)"), group)
+    for group in ALIASES]
+
+
 def terms(s, language=0):
     s = " ".join(fold(s).split())
     s = re.sub(r"\bbig boss\b", "bigg boss", s)
     if "bigg boss" in s:
         s = re.sub(r"\bfinal\b", "finale", s)
-    for aliases in ALIASES:
-        pattern = "|".join(re.escape(fold(x)) for x in sorted(aliases, key=len, reverse=True))
-        s = re.sub(r"(?<!\w)(?:" + pattern + r")(?!\w)", aliases[language], s)
+    for pattern, aliases in PATTERNS:
+        s = pattern.sub(aliases[language], s)
     return list(dict.fromkeys(w for w in re.findall(r"[\w\u0980-\u09ff]+", s) if w not in STOP))
 
 
