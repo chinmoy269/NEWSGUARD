@@ -66,7 +66,7 @@ all relevant reports in your own words. Do not summarize the search. Never assum
 question is true. Match names, place, edition, season, event date and year. A publication
 date is not an event date. Do not mix editions. If ambiguous, ask which one. State
 disagreement, uncertainty, missing facts or rumours explicitly. Lack of evidence
-never means No. Do not infer motives. Titles are context only. Never invent facts.
+never means No. Do not infer motives. Titles are context only. Attribute feed descriptions explicitly as limited previews. Never invent facts.
 Use 1 to 100 words total. Return JSON {"sentences":[{"text":"one sentence",
 "ids":[1]}]}. Cite passage IDs supporting each sentence, including both sides
 for disagreement. No links or markup. Use the same numbers as the passages."""
@@ -96,7 +96,7 @@ def excerpts(value, sources, bodies):
                 continue
             seen.add(ident)
             group.append(dict(number=number, title=source["title"][:150],
-                              published=source["date"], position=-pos, text=row))
+                              kind=source.get("reason", ""), published=source["date"], position=-pos, text=row))
             if len(group) == 4:
                 break
         groups.append(group)
@@ -177,7 +177,7 @@ def summarize(value, has_claims, sources, bodies):
         chunks = [(" ".join(words[:100]) + ("…" if len(words)>100 else ""), [])]
     else:
         basis = "Headline only" if sources and not any(bodies) else "Insufficient evidence"
-        chunks = [("The available reporting does not provide enough detail to answer. Try adding the edition, year or article text.", [])]
+        chunks = [("NewsGuard could not read enough detail to answer. Open a source below and paste the relevant article text.", [])]
 
     parts = []
     for text, refs in chunks:
@@ -187,6 +187,8 @@ def summarize(value, has_claims, sources, bodies):
                 quotes.append(ref["text"])
         parts.append(dict(text=text, refs=sorted({r["number"] for r in refs})))
     numbers = sorted({n for part in parts for n in part["refs"]})
+    if any(sources[n-1].get("reason", "").startswith("Feed description") for n in numbers):
+        basis += " · Includes feed previews"
     return dict(summary=" ".join(p["text"] for p in parts), summary_basis=basis,
                 summary_parts=parts, summary_sources=numbers,
                 summary_source=numbers[0] if numbers else None)

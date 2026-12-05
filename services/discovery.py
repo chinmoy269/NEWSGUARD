@@ -17,6 +17,7 @@ from services import news_api as api
 STOP = set("a an the is are was were of for in on at to and or with by from as it has have had this that news latest updates did does do who why which what when where how about please tell me whether খবর".split())
 ALIASES = (
     ("bigg boss bangla", "বিগ বস বাংলা", "bigg boss bengali", "বিগবস বাংলা", "big boss bangla"),
+    ("sourav ganguly", "সৌরভ গঙ্গোপাধ্যায়", "sourav ganguli", "সৌরভ গাঙ্গুলি"),
     ("kolkata", "কলকাতা", "calcutta", "কলকাতায়", "কলকাতার"),
     ("west bengal", "পশ্চিমবঙ্গ"), ("metro", "মেট্রো"),
     ("schools", "স্কুল", "school"), ("rain", "বৃষ্টি"),
@@ -101,7 +102,10 @@ def discover(parts, rss, checker=False):
                     r"^(is|are|who|why|when|where|how|what|which|did|will)\b", parts[0], re.I)):
                 # Search the event without presupposing the proposed date.
                 q = re.split(r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", q)[0].strip() or q
-                q = " ".join(q.split()[:5])
+                # Preserve the entire edition name, even late in a question.
+                show = next((name for name in ALIASES[0][:2] if name in q), None)
+                if show:
+                    q = show
             jobs.append(("GNews", gnews, (q, lang, bucket)))
     for q in list(queries):
         if "bigg boss bangla" in q:
@@ -145,7 +149,20 @@ def discover(parts, rss, checker=False):
                 if name == "Google News":
                     record.update(content="", description="")
                 items.setdefault(url.split("#")[0], record)
-    if not completed:
+    # Curated discovery link, never a cached answer or proof.
+    primary = None
+    if checker:
+        for part in parts:
+            tokens = set(terms(part))
+            if ({"bigg", "boss", "bangla"} <= tokens and tokens & {"2026", "২০২৬"}
+                    and tokens & {"host", "hosting", "ganguly", "সঞ্চালক"}):
+                primary = ("https://www.jiostar.com/news/"
+                           "bigg-boss-bangla-set-to-premiere-on-30-august-on-star-jalsha-and-jiohotstar/")
+                title = "Bigg Boss Bangla Set To Premiere On 30 August On Star Jalsha And JioHotstar"
+                items[primary] = dict(url=primary, title=title, publisher="JioStar",
+                                      date="2026-08-07", host="www.jiostar.com",
+                                      tokens=set(terms(title)), time=stamp("2026-08-07"))
+    if not completed and not primary:
         raise OSError(" ".join(sorted(notices)))
     ranked = []
     for part in parts:
@@ -156,7 +173,7 @@ def discover(parts, rss, checker=False):
                 return ()
             if {"bigg", "boss", "bangla"} <= target and not {"bigg", "boss", "bangla"} <= shared:
                 return ()
-            return (checker and a["host"] != "news.google.com", len(shared),
+            return (a["url"] == primary, checker and a["host"] != "news.google.com", len(shared),
                     a["host"].endswith((".gov.in", ".nic.in")), bn(part) == bn(a["title"]), a["time"])
         ranked.append(sorted((a for a in items.values() if score(a)), key=score, reverse=True))
     # Interleave claims so later sentences get space in the reading budget.

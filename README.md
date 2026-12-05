@@ -62,3 +62,5 @@ Send JSON to `POST /api/detect`, for example `{"query":"Kolkata Metro timetable"
 - `static/js/detector-ocr.js` extracts editable screenshot text.
 
 Run `python -m unittest discover -s tests -v` in the activated environment. The pull-request workflow also checks JavaScript syntax, Chromium navigation, mobile and desktop widths, bilingual OCR and error handling. It records a live RSS lookup and uploads screenshots and a report. Feed tests use sample data.
+
+When a direct page cannot be read, feed descriptions may inform the summary with a preview label. They never count toward claim support. For 2026 Bigg Boss Bangla host searches a curated JioStar announcement link is also tried. Its text must be retrieved at runtime.
