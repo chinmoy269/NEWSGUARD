@@ -6,6 +6,7 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 from services.article_reader import ArticleUnavailable, read_article_page
+from services.story_summary import summarize
 from services.discovery import discover, fold, terms
 from services.news_api import search_google_news_rss
 
@@ -123,11 +124,12 @@ def check_news(value):
     except OSError as exc:
         raise SearchUnavailable("News search is unavailable. Please try again later.") from exc
     sources = []
+    bodies = []
     groups = {}
     with ThreadPoolExecutor(max_workers=4) as workers:
         tasks = {}
         for a in items:
-            if claims and a["host"] != "news.google.com" and a["host"].removeprefix("www.") != original and len(tasks) < 8:
+            if a["host"] != "news.google.com" and a["host"].removeprefix("www.") != original and len(tasks) < 8:
                 tasks[a["url"]] = workers.submit(read, a["url"], int(time.time()//600))
         for a in items:
             number = len(sources)+1
@@ -146,18 +148,13 @@ def check_news(value):
                     claim["refs"].append(dict(number=number, label=label))
                     item["passages"].append(dict(claim=i, label=label, text=line))
             sources.append(item)
-    summary = []
+            bodies.append(body)
     for claim in claims:
         labels = {ref["label"] for ref in claim["refs"]}
         label = "Mixed" if len(labels)>1 else next(iter(labels), "Unresolved")
         claim["label"] = label
-        phrase = {"Supported": "Reporting supports", "Contradicted": "Reporting disputes",
-                  "Mixed": "Reports disagree on", "Unresolved": "NewsGuard could not establish"}[label]
-        summary.append(f'{phrase} the statement “{claim["text"][:200]}{"…" if len(claim["text"])>200 else ""}”.')
-    if not claims:
-        summary.append(f'NewsGuard found {len(sources)} related links for “{parts[0][:150]}”. '
-                       'For a claim check, enter a complete statement with a specific place and date.')
+    summary, basis, reference = summarize(value, bool(claims), sources, bodies)
     return dict(status="MATCH FOUND" if sources else "NO MATCH FOUND", claim=value,
                 query=" ".join(terms(parts[0])[:10]), claims=claims, sources=sources,
                 supported=sum(c["label"]=="Supported" for c in claims),
-                summary=" ".join(summary), notices=notes+warnings)
+                summary=summary, summary_basis=basis, summary_source=reference, notices=notes+warnings)

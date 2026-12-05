@@ -15,9 +15,18 @@
   {% if result %}
   <link rel="stylesheet" href="/static/css/findings.css">
   <section class="findings" aria-labelledby="summary">
-    <h2 id="summary">NewsGuard summary</h2>
+    <h2 id="summary">News summary</h2>
+    <p class="muted">{{ result.summary_basis }}
+      {% if result.summary_source %}
+      {% set report = result.sources[result.summary_source - 1] %}
+      · {{ report.publisher }}{% if report.date %} · {{ report.date|news_date }}{% endif %}
+      <a href="#source-{{ result.summary_source }}">[{{ result.summary_source }}]</a>
+      {% endif %}
+    </p>
+    {% if result.summary %}<p dir="auto" style="white-space:pre-line">{{ result.summary }}</p>{% endif %}
+    <hr>
+    <h2>Verification</h2>
     {% if not result.sources %}<h3>NO MATCH FOUND</h3>{% else %}<p class="meta">{{ result.status }} · Related coverage</p>{% endif %}
-    <p>{{ result.summary }}</p>
     {% for notice in result.notices %}<p class="muted">{{ notice }}</p>{% endfor %}
     {% set n = result.claims|length %}
     {% if n %}
