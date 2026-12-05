@@ -189,16 +189,20 @@ def generate(value, records):
 NEGATIVE = re.compile(r"\b(no|not|never|denied|false|untrue)\b|n['’]t\b|(?:^|\s)(?:না|নয়|নেই)(?:\s|[।.,]|$)", re.I)
 
 
+class Rejected(ValueError):
+    pass
+
+
 def validate(items, records):
     if not isinstance(items, list) or not 1 <= len(items) <= 10:
-        raise ValueError()
+        raise Rejected("invalid sentence count")
     chunks = []
     for item in items:
         text, ids = item["text"], item["ids"]
         if not isinstance(text, str) or not text.strip() or len(text)>1200 or NOISE.search(text):
-            raise ValueError()
+            raise Rejected("invalid sentence text")
         if not isinstance(ids, list) or not ids or any(type(i) is not int or not 1<=i<=len(records) for i in ids):
-            raise ValueError()
+            raise Rejected("missing or invalid citation")
         refs = [records[i-1] for i in dict.fromkeys(ids)]
         numbers = lambda s: set(re.findall(r"\d+", s.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789"))))
         # Reject new Latin-script full names; require a lexical anchor
@@ -207,18 +211,18 @@ def validate(items, records):
         anchors = set(terms(support))
         for name in re.findall(r"\b[A-Z][a-z]+(?: [A-Z][a-z]+)+\b", text):
             if set(terms(name)) - anchors - {"yes", "no", "according"}:
-                raise ValueError()
+                raise Rejected("name missing from cited passages")
         answer_terms = set(terms(text))
         if (len(answer_terms) >= 4 and text.isascii() and support.isascii()
                 and not anchors.intersection(answer_terms)):
-            raise ValueError()
+            raise Rejected("no shared terms with cited passages")
         signs = {bool(NEGATIVE.search(fold(r["text"]))) for r in refs}
         if bool(NEGATIVE.search(fold(text))) not in signs:
-            raise ValueError()
+            raise Rejected("negative wording differs from the cited passages")
         if dates(text) - set().union(*(dates(r["text"]) for r in refs)):
-            raise ValueError()
+            raise Rejected("date missing from cited passages")
         if numbers(text) - numbers(" ".join(r["text"] for r in refs)):
-            raise ValueError()
+            raise Rejected("number missing from cited passages")
         chunks.append((text.strip(), refs))
     # A literal opposite elsewhere cannot be silently omitted.
     cited = {fold(r["text"]) for _, refs in chunks for r in refs}
@@ -229,9 +233,9 @@ def validate(items, records):
         if line not in cited and any(
                 unsigned(line) == unsigned(other) and
                 bool(NEGATIVE.search(line)) != bool(NEGATIVE.search(other)) for other in cited):
-            raise ValueError()
+            raise Rejected("opposing passage omitted")
     if sum(len(s.split()) for s, _ in chunks)>100:
-        raise ValueError()
+        raise Rejected("over 100 words")
     return chunks
 
 
@@ -240,12 +244,24 @@ def summarize(value, has_claims, sources, bodies):
     question = bool(QUESTION.search(value))
     chunks = []
     note = ""
-    if records and os.getenv("NEWSGUARD_LOCAL_AI") == "1":
+    if question and records:
+        full = [r for r in records if not r["kind"].startswith("Feed description")]
+        if full:
+            records = [dict(r, id=i) for i, r in enumerate(full, 1)]
+        else:
+            note = "Only previews were readable. They cannot confirm the answer. "
+    if records and not note and os.getenv("NEWSGUARD_LOCAL_AI") == "1":
         try:
             prompt = value if len(value)<=1800 else digest(list(lines(value)) or [value], set(terms(value)), 0)[:1800]
             chunks = validate(generate(prompt, records), records)
+        except Rejected as exc:
+            note = f"Local answer failed validation ({exc}). "
+        except requests.Timeout:
+            note = "Ollama timed out. "
+        except requests.ConnectionError:
+            note = "Could not connect to Ollama. Check that it is running. "
         except (requests.RequestException, KeyError, TypeError, ValueError, IndexError):
-            note = "Local answer unavailable or failed validation. "
+            note = "Ollama returned an error or an unreadable response. "
     if chunks:
         basis = "Local model answer · Check the cited passages"
     elif records:

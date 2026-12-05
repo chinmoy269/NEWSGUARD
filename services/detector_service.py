@@ -7,6 +7,7 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 from services.article_reader import ArticleUnavailable, read_article_page
+from services.ipl_roles import current_captain
 from services.story_summary import summarize
 from services.discovery import discover, fold, terms
 from services.news_api import search_google_news_rss
@@ -109,6 +110,9 @@ def check_news(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 20000:
         raise ValueError("Enter a headline, keywords, article link or up to 20,000 characters of text.")
     value = value.strip()
+    official = current_captain(value)
+    if official:
+        return official
     original = ""
     notes = []
     if re.fullmatch(r"(?:https?://|www\.)\S+", value, re.I):
