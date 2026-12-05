@@ -7,7 +7,8 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 from services.article_reader import ArticleUnavailable, read_article_page
-from services.story_summary import summarize
+from services.ipl_roles import current_captain
+from services.story_summary import summarize, excerpts
 from services.discovery import discover, fold, terms
 from services.news_api import search_google_news_rss
 
@@ -54,7 +55,7 @@ def paragraphs(page):
                 for entry in [node] + (graph[:50] if isinstance(graph, list) else []):
                     if isinstance(entry, dict) and isinstance(entry.get("articleBody"), str):
                         return entry["articleBody"].splitlines()
-        root = page.select_one(".entry-content, .post-content, .elementor-widget-theme-post-content")
+        root = page.select_one(".entry-content, .post-content, .elementor-widget-theme-post-content, .article-body, .story-body, .article-content, .story-content, #articleBody, [data-component=article-body]")
         if not root:
             return []
     for el in root.select("nav,aside,footer,header,form,script,style,blockquote,figure,[hidden]"):
@@ -109,6 +110,9 @@ def check_news(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 20000:
         raise ValueError("Enter a headline, keywords, article link or up to 20,000 characters of text.")
     value = value.strip()
+    official = current_captain(value)
+    if official:
+        return official
     original = ""
     notes = []
     if re.fullmatch(r"(?:https?://|www\.)\S+", value, re.I):
@@ -142,23 +146,43 @@ def check_news(value):
     try:
         items, warnings = discover(list(dict.fromkeys(chosen+[parts[0]])), search_google_news_rss, checker=True)
     except OSError as exc:
-        raise SearchUnavailable("News search is unavailable. Please try again later.") from exc
+        raise SearchUnavailable("News search is unavailable. Please try again later. " + str(exc)) from exc
     sources = []
     bodies = []
     groups = {}
     with ThreadPoolExecutor(max_workers=4) as workers:
-        tasks = {}
-        for a in items:
-            if a["host"] != "news.google.com" and a["host"].removeprefix("www.") != original and len(tasks) < 8:
-                tasks[a["url"]] = workers.submit(read, a["url"], int(time.time()//600))
+        eligible = [a for a in items if a["host"] != "news.google.com"
+                    and a["host"].removeprefix("www.") != original]
+        extracted = {a["url"]: a["extracted"] for a in eligible if a.get("extracted")}
+        # Check claims against publisher paragraphs. For questions the extracted
+        # page text saves a second download when it contains useful passages.
+        if not claims:
+            eligible = [a for a in eligible if a["url"] not in extracted
+                        or not excerpts(value, [a], [extracted[a["url"]]])]
+        # Give different publishers a chance before trying more from one site.
+        first, rest, hosts = [], [], set()
+        for a in eligible:
+            (rest if a["host"] in hosts else first).append(a)
+            hosts.add(a["host"])
+        eligible = first + rest
+        fetched = {}
+        useful = 0
+        for offset in (0, 8):
+            if offset and useful >= 3:
+                break
+            jobs = [(a, workers.submit(read, a["url"], int(time.time()//600)))
+                    for a in eligible[offset:offset+8]]
+            for a, job in jobs:
+                try:
+                    body = job.result()
+                except (ArticleUnavailable, ValueError, OSError):
+                    body = []
+                fetched[a["url"]] = body
+                if body and len(eligible) > 8 and offset == 0 and useful < 3:
+                    useful += bool(excerpts(value, [a], [body]))
         for a in items:
             number = len(sources)+1
-            body = []
-            if a["url"] in tasks:
-                try:
-                    body = tasks[a["url"]].result()
-                except (ArticleUnavailable, ValueError, OSError):
-                    pass
+            body = fetched.get(a["url"], [])
             item = {k: a[k] for k in ("publisher", "date", "title", "url")}
             group = groups.setdefault(fold(a["title"]), number)
             item.update(group=group, passages=[], label="MATCH FOUND",
@@ -168,8 +192,13 @@ def check_news(value):
                     claim["refs"].append(dict(number=number, label=label))
                     item["passages"].append(dict(claim=i, label=label, text=line))
             sources.append(item)
+            raw = extracted.get(a["url"])
+            if raw and (not body or (not item["passages"] and not excerpts(value, [item], [body]))):
+                item["reason"] = "Tavily page text · Summary only"
+                bodies.append(raw)
+                continue
             snippet = (a.get("description") or "").strip()
-            if not body and a["url"] in tasks and snippet and fold(snippet) != fold(item["title"]):
+            if not body and a["url"] in fetched and snippet and fold(snippet) != fold(item["title"]):
                 item["reason"] = "Feed description only · Excluded from claim scoring"
                 bodies.append([snippet])
             else:

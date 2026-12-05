@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
 import requests
-from services import news_api as api
+from services import news_api as api, tavily_search
 
 
 STOP = set("a an the is are was were of for in on at to and or with by from as it has have had this that news latest updates did does do who why which what when where how about please tell me whether খবর".split())
@@ -52,12 +52,14 @@ def bn(s):
 
 
 @lru_cache(maxsize=96)
-def gnews(query, language, bucket):
+def gnews(query, language, bucket, worldwide=False):
     response = requests.get(api.GNEWS_BASE_URL + "/search", timeout=6, params={
-        "q": query, "lang": language, "country": "in", "max": 10,
+        "q": query, "lang": language, "country": None if worldwide else "in", "max": 10,
         "sortby": "publishedAt", "apikey": api.GNEWS_API_KEY})
-    if response.status_code in (403, 429):
-        raise PermissionError()
+    if response.status_code == 403:
+        raise PermissionError("GNews denied access to this search (403).")
+    if response.status_code == 429:
+        raise PermissionError("GNews request limit reached (429).")
     response.raise_for_status()
     return response.json()["articles"]
 
@@ -94,22 +96,29 @@ def discover(parts, rss, checker=False):
     for url in os.getenv("NEWSGUARD_RSS", "").split()[:4]:
         if url.startswith("https://"):
             jobs.append(("Publisher feed", feed, (url, bucket)))
-    if api.GNEWS_API_KEY:
-        # Reserve one request per language. Prefer a regional alias pair
-        # even when the regional statement comes later in an article.
+    tavily = []
+    if checker:
+        # Prefer both scripts for one topic; cover distinct claims for a longer input.
+        primary_queries, translations = [], []
+        for part in parts:
+            # Keep question words, date separators and negation for web search.
+            primary_queries.append(" ".join(part.split())[:240])
+            pair = variants(part)
+            if len(pair) > 1:
+                translations.append(pair[0] if bn(part) else pair[-1])
+        requests_to_make = list(dict.fromkeys(primary_queries + translations))
+        tavily, messages = tavily_search.search(requests_to_make)
+        notices.update(messages)
+        if tavily and len(requests_to_make) > 2:
+            notices.add("Tavily searched up to two queries. Other statements were compared against the returned pages.")
+        if not tavily:
+            notices.add("Using RSS fallback for source discovery.")
+    elif api.GNEWS_API_KEY:
         pairs = [variants(part) for part in parts]
         pair = next((v for v in pairs if len(v) == 2), None)
         english = pair[0] if pair else next((q for q in queries if not bn(q)), queries[0])
         bengali = pair[1] if pair else next((q for q in queries if bn(q)), queries[0])
         for q, lang in ((english, "en"), (bengali, "bn")):
-            if checker and ("?" in parts[0] or re.match(
-                    r"^(is|are|who|why|when|where|how|what|which|did|will)\b", parts[0], re.I)):
-                # Search the event without presupposing the proposed date.
-                q = re.split(r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", q)[0].strip() or q
-                # Preserve the entire edition name, even late in a question.
-                show = next((name for name in ALIASES[0][:2] if name in q), None)
-                if show:
-                    q = show
             jobs.append(("GNews", gnews, (q, lang, bucket)))
     for q in list(queries):
         if "bigg boss bangla" in q:
@@ -121,8 +130,11 @@ def discover(parts, rss, checker=False):
             queries.append(" ".join(q.split()[:4]))
     def lookup(q):
         return rss(q, max_results=25, for_detector=True)
-    for q in list(dict.fromkeys(queries))[:14]:
-        jobs.append(("Google News", lookup, (q,)))
+    if tavily:
+        jobs.insert(0, ("Tavily", lambda: tavily, ()))
+    else:
+        for q in list(dict.fromkeys(queries))[:14]:
+            jobs.append(("Google News", lookup, (q,)))
     items = {}
     completed = False
     with ThreadPoolExecutor(max_workers=5) as pool:
@@ -131,8 +143,8 @@ def discover(parts, rss, checker=False):
             try:
                 rows = task.result()
                 completed = True
-            except PermissionError:
-                notices.add("GNews access or quota limit reached.")
+            except PermissionError as exc:
+                notices.add(str(exc) if name == "GNews" else name + " access denied.")
                 continue
             except Exception:
                 notices.add(name + " search was incomplete.")
@@ -150,6 +162,8 @@ def discover(parts, rss, checker=False):
                 date = a.get("publishedAt") or a.get("published") or ""
                 record = dict(a, title=title, publisher=publisher, date=date, publishedAt=date,
                               host=parsed.hostname, tokens=set(terms(title)), time=stamp(date))
+                if name == "Tavily":
+                    record["body_tokens"] = set(terms(" ".join(a["extracted"])[:8000]))
                 if name == "Google News":
                     record.update(content="", description="")
                 items.setdefault(url.split("#")[0], record)
@@ -163,7 +177,7 @@ def discover(parts, rss, checker=False):
                 primary = ("https://www.jiostar.com/news/"
                            "bigg-boss-bangla-set-to-premiere-on-30-august-on-star-jalsha-and-jiohotstar/")
                 title = "Bigg Boss Bangla Set To Premiere On 30 August On Star Jalsha And JioHotstar"
-                items[primary] = dict(url=primary, title=title, publisher="JioStar",
+                items[primary] = dict(items.get(primary, {}), url=primary, title=title, publisher="JioStar",
                                       date="2026-08-07", host="www.jiostar.com",
                                       tokens=set(terms(title)), time=stamp("2026-08-07"))
     if not completed and not primary:
@@ -172,12 +186,13 @@ def discover(parts, rss, checker=False):
     for part in parts:
         target = set(terms(part))
         def score(a):
-            shared = target & a["tokens"]
+            headline = target & a["tokens"]
+            shared = headline | (target & a.get("body_tokens", set()))
             if len(shared) < min(2, len(target)) or not shared:
                 return ()
             if {"bigg", "boss", "bangla"} <= target and not {"bigg", "boss", "bangla"} <= shared:
                 return ()
-            return (a["url"] == primary, checker and a["host"] != "news.google.com", len(shared),
+            return (a["url"] == primary, checker and a["host"] != "news.google.com", len(shared), len(headline),
                     a["host"].endswith((".gov.in", ".nic.in")), bn(part) == bn(a["title"]), a["time"])
         ranked.append(sorted((a for a in items.values() if score(a)), key=score, reverse=True))
     # Interleave claims so later sentences get space in the reading budget.

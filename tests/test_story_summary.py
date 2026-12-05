@@ -75,8 +75,8 @@ class SummaryTests(unittest.TestCase):
         cached_answer.cache_clear()
         data = json.dumps(dict(question="Is Metro open?", passages=[
             dict(id=1,text="Metro is open."), dict(id=2,text="Metro is not open.")]))
-        chat.side_effect = [dict(sentences=[dict(text="Yes.", ids=[1])]),
-                            dict(sentences=[dict(text="Reports disagree.", ids=[1,2])])]
+        chat.side_effect = [dict(status="answer", sentences=[dict(text="Yes.", ids=[1])]),
+                            dict(status="answer", sentences=[dict(text="Reports disagree.", ids=[1,2])])]
         with self.assertRaises(ValueError):
             cached_answer(data, 1)
         self.assertEqual(cached_answer(data, 1), cached_answer(data, 1))

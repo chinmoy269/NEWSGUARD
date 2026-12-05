@@ -14,7 +14,7 @@ class ArticleUnavailable(Exception):
 REDIRECTS = {301, 302, 303, 307, 308}
 
 
-def read_article_page(url):
+def read_article_page(url, *, allow_redirects=True):
     """Connect only to a checked public IP, including after redirects."""
     for _ in range(4):
         parts = urlsplit(url)
@@ -43,7 +43,7 @@ def read_article_page(url):
                                                         "User-Agent": "NewsGuard/1.0"},
                                   timeout=urllib3.Timeout(connect=3, read=5), retries=False,
                                   redirect=False, preload_content=False) as response:
-                    if response.status in REDIRECTS and response.headers.get("Location"):
+                    if allow_redirects and response.status in REDIRECTS and response.headers.get("Location"):
                         url = urljoin(url, response.headers["Location"])
                         continue
                     if response.status != 200 or "html" not in response.headers.get("Content-Type", "").lower():

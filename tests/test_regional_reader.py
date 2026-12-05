@@ -5,7 +5,7 @@ from services.detector_service import check_news, paragraphs
 
 
 class ReaderTests(unittest.TestCase):
-    @patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "0", "NEWSGUARD_RSS": ""})
+    @patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "0", "NEWSGUARD_RSS": "", "TAVILY_API_KEY": ""})
     @patch("services.news_api.GNEWS_API_KEY", "sample")
     @patch("services.discovery.gnews", return_value=[])
     @patch("services.detector_service.search_google_news_rss", return_value=[])
@@ -16,12 +16,14 @@ class ReaderTests(unittest.TestCase):
         result = check_news(question)
         self.assertIn("Ganguly", result["summary"])
         self.assertEqual(result["sources"][0]["publisher"], "JioStar")
-        self.assertEqual({c.args[0] for c in direct.call_args_list}, {"bigg boss bangla", "বিগ বস বাংলা"})
+        direct.assert_not_called()
         read.return_value = []
         self.assertEqual(check_news(question)["summary_basis"], "Headline only")
-        direct.return_value = [dict(title="Bigg Boss Bangla returns", url="https://example.org/a",
+        articles = [dict(title="Bigg Boss Bangla returns", url="https://example.org/a",
                                     description="Bigg Boss Bangla will return in August.")]
-        result = check_news("Bigg Boss Bangla will return in August.")
+        with patch("services.discovery.feed", return_value=articles), patch.dict(
+                "os.environ", {"NEWSGUARD_RSS": "https://example.org/feed"}):
+            result = check_news("Bigg Boss Bangla will return in August.")
         self.assertIn("previews", result["summary_basis"])
         self.assertEqual(result["supported"], 0)
 

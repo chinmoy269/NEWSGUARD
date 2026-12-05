@@ -13,6 +13,25 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt playwright
       - run: python -m unittest discover -s tests -v
+      - name: Live IPL listing probe
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          from app import app
+          from services.ipl_roles import current_captain
+          question = "IS HARDIK PANDYA KKR CAPTAIN"
+          if not current_captain(question):
+              from services.article_reader import read_article_page
+              page = read_article_page("https://www.iplt20.com/teams/kolkata-knight-riders")
+              print(repr(str(page.title)[:150]))
+              import re
+              for node in page.find_all(string=re.compile("Captain", re.I))[:3]:
+                  print(repr(node.parent.parent.get_text(" ", strip=True)[:180]))
+              raise ValueError("IPL listing unavailable")
+          html = app.test_client().post("/detect", data={"query": question}).get_data(as_text=True)
+          assert "Official team listing" in html and "#source-1" in html
+          print("IPL live result", current_captain(question)["summary"])
+          PY
       - name: Live regional article probe
         continue-on-error: true
         run: |

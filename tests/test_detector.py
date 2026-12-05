@@ -12,7 +12,7 @@ def headline(title):
 class DetectorTests(unittest.TestCase):
     def setUp(self):
         for mock in (patch("services.news_api.GNEWS_API_KEY", None),
-                     patch.dict("os.environ", {"NEWSGUARD_RSS": ""}),
+                     patch.dict("os.environ", {"NEWSGUARD_RSS": "", "TAVILY_API_KEY": "", "NEWSGUARD_LOCAL_AI": "0"}),
                      patch("services.detector_service.read", return_value=[])):
             mock.start()
             self.addCleanup(mock.stop)
@@ -104,7 +104,5 @@ class DetectorTests(unittest.TestCase):
         }).json
         self.assertEqual(result["supported"], 0)
         self.assertEqual(result["status"], "MATCH FOUND")
-        self.assertEqual({c.args[:2] for c in direct.call_args_list}, {
-            ("bigg boss bangla will return friday", "en"),
-            ("বিগ বস বাংলা will return friday", "bn")})
+        direct.assert_not_called()
         self.assertIn("bigg boss bengali will return friday", [c.args[0] for c in rss.call_args_list])
