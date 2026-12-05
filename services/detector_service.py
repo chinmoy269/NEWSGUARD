@@ -146,13 +146,19 @@ def check_news(value):
     try:
         items, warnings = discover(list(dict.fromkeys(chosen+[parts[0]])), search_google_news_rss, checker=True)
     except OSError as exc:
-        raise SearchUnavailable("News search is unavailable. Please try again later.") from exc
+        raise SearchUnavailable("News search is unavailable. Please try again later. " + str(exc)) from exc
     sources = []
     bodies = []
     groups = {}
     with ThreadPoolExecutor(max_workers=4) as workers:
         eligible = [a for a in items if a["host"] != "news.google.com"
                     and a["host"].removeprefix("www.") != original]
+        extracted = {a["url"]: a["extracted"] for a in eligible if a.get("extracted")}
+        # Check claims against publisher paragraphs. For questions the extracted
+        # page text saves a second download when it contains useful passages.
+        if not claims:
+            eligible = [a for a in eligible if a["url"] not in extracted
+                        or not excerpts(value, [a], [extracted[a["url"]]])]
         # Give different publishers a chance before trying more from one site.
         first, rest, hosts = [], [], set()
         for a in eligible:
@@ -186,6 +192,11 @@ def check_news(value):
                     claim["refs"].append(dict(number=number, label=label))
                     item["passages"].append(dict(claim=i, label=label, text=line))
             sources.append(item)
+            raw = extracted.get(a["url"])
+            if raw and (not body or (not item["passages"] and not excerpts(value, [item], [body]))):
+                item["reason"] = "Tavily page text · Summary only"
+                bodies.append(raw)
+                continue
             snippet = (a.get("description") or "").strip()
             if not body and a["url"] in fetched and snippet and fold(snippet) != fold(item["title"]):
                 item["reason"] = "Feed description only · Excluded from claim scoring"
