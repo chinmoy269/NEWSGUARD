@@ -42,8 +42,10 @@ def current_captain(question):
         return None
     for code, team in TEAMS.items():
         club = rf"(?:{code}|{team.lower()})(?:'s)?"
-        role = rf"(?:the )?(?:current )?(?:{club} (?:current )?captain|captain (?:of|for) (?:the )?{club})"
+        role = rf"(?:(?:a|the) )?(?:current )?(?:{club} (?:current )?captain|captain (?:of|for) (?:the )?{club})"
         match = re.fullmatch(rf"(?:who is |who's |is (?P<name>[a-z]+(?: [a-z]+){{0,3}}?) ){role}", q)
+        if not match:
+            match = re.fullmatch(rf"(?P<name>[a-z]+(?: [a-z]+){{0,3}}?) is {role}", q)
         if not match:
             continue
         url = "https://www.iplt20.com/teams/" + team.lower().replace(" ", "-")

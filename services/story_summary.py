@@ -69,7 +69,13 @@ question is true. Match names, place, edition, season, event date and year. A pu
 date is not an event date. Do not mix editions. If ambiguous, ask which one. State
 disagreement, uncertainty, missing facts or rumours explicitly. Lack of evidence
 never means No. Do not infer motives. Titles are context only. Attribute feed descriptions explicitly as limited previews. Never invent facts.
-Use 1 to 100 words total. Return JSON {"sentences":[{"text":"one sentence",
+First decide whether the evidence answers the exact question. Use status
+"insufficient" for missing evidence, "clarify" for multiple possible events,
+"conflict" for incompatible accounts of the same event, otherwise "answer".
+An opinion, prediction or proposed appointment cannot establish an actual event.
+For insufficient or clarify return no sentences. For conflict cite both accounts.
+Keep answers concise, ideally one or two sentences. Use 1 to 100 words total.
+Return JSON {"status":"answer","sentences":[{"text":"one sentence",
 "ids":[1]}]}. Cite passage IDs supporting each sentence, including both sides
 for disagreement. No links or markup. Use the same numbers as the passages."""
 
@@ -98,9 +104,51 @@ def years(s):
     return set(re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", s.translate(DIGITS)))
 
 
+SEASON = re.compile(r"(?:\bseason|সিজন|মরসুম)\s*[-:]?\s*(\d+)", re.I)
+RECURRING = re.compile(r"\b(delay\w*|cancel\w*|outage|blackout|disrupt\w*|traffic|flood\w*|"
+                       r"postpon\w*|earthquake|accident|strike|crash\w*)\b|বিলম্ব|বাতিল|বন্যা", re.I)
+RELATIVE_TIME = re.compile(r"\b(today|yesterday|tomorrow|tonight)\b|আজ|গতকাল|আগামীকাল", re.I)
+
+
+def seasons(s):
+    return set(SEASON.findall(s.translate(DIGITS)))
+
+
+def calendar_days(s):
+    result = dates(s)
+    for month, day in re.findall(r"\b\d{4}-(\d{2})-(\d{2})\b", s.translate(DIGITS)):
+        if 1 <= int(month) <= 12:
+            result.add((int(day), MONTHS[int(month)-1]))
+    return result
+
+
+def locations(value):
+    # Conservative hint for short questions with a named place.
+    return [set(terms(name)) for name in re.findall(
+        r"\b(?:in|near|across)\s+([A-Z][a-z]+(?: [A-Z][a-z]+){0,2})", value)
+        if name[:3].lower() not in MONTHS]
+
+
+def scope_issue(value, records):
+    if not QUESTION.search(value):
+        return ""
+    if RELATIVE_TIME.search(value) and not calendar_days(value):
+        return "Which calendar date and location do you mean?"
+    if (RECURRING.search(value) and not calendar_days(value)
+            and not re.search(r"\b(when|what date|generally|usually|often)\b|কবে", value, re.I)):
+        return "Which date or specific incident do you mean?"
+    editions = set().union(*(seasons(r["text"] + " " + r["title"]) for r in records))
+    if len(editions) > 1 and not seasons(value) and not years(value):
+        return "The reports mention different seasons. Which season do you mean?"
+    return ""
+
+
 def excerpts(value, sources, bodies):
     topic = set(terms(value))
     wanted = years(value)
+    edition = seasons(value)
+    places = locations(value) if QUESTION.search(value) else []
+    days = calendar_days(value) if QUESTION.search(value) and RECURRING.search(value) else set()
     hints = [hint for pattern, hint in HINTS if re.search(pattern, value, re.I)]
     groups = []
     seen = set()
@@ -111,35 +159,50 @@ def excerpts(value, sources, bodies):
             continue
         if wanted and not wanted.intersection(years(" ".join(rows)) | explicit | years(source["date"])):
             continue
+        heading = source["title"]
+        context = heading + " " + " ".join(rows)
+        if places and not any(place <= set(terms(context)) for place in places):
+            continue
+        if edition and not edition.intersection(seasons(context)):
+            continue
+        if days and not days.intersection(calendar_days(" ".join(rows))):
+            continue
         ranked = []
         matched = [len(set(terms(row)) & topic) for row in rows]
         for i, row in enumerate(rows):
+            if edition and seasons(row) and not edition.intersection(seasons(row)):
+                continue
+            if days and calendar_days(row) and not days.intersection(calendar_days(row)):
+                continue
             if wanted and years(row) and wanted.isdisjoint(years(row)):
                 continue
             if len(row) > 480 or len(row.split()) > 90:
                 continue
             if not matched[i] and not any(matched[max(0,i-1):i+2]):
                 continue
-            score = (2*bool(wanted & years(row)) + min(matched[i], 4) + 3*bool(CONTEXT.search(row)) +
+            score = (4*bool(days & calendar_days(row)) + 2*bool(wanted & years(row)) + min(matched[i], 4) + 3*bool(CONTEXT.search(row)) +
                      3*any(re.search(h, row, re.I) for h in hints) + 1/(i+1))
             ranked.append((score, -i, row))
         group = []
-        for _, pos, row in sorted(ranked, reverse=True):
-            ident = (fold(source["title"]), fold(row))
+        for weight, pos, row in sorted(ranked, reverse=True):
+            ident = (fold(row), source["date"][:10], source.get("reason", ""))
             if ident in seen:
                 continue
             seen.add(ident)
-            group.append(dict(number=number, title=source["title"][:150],
+            group.append(dict(rank=weight, number=number, title=source["title"][:150],
                               kind=source.get("reason", ""), published=source["date"], position=-pos, text=row))
             if len(group) == 4:
                 break
         groups.append(group)
     # Allocate space to every readable report before adding further context.
+    groups = sorted((g for g in groups if g), key=lambda g: (
+        not g[0]["kind"].startswith("Feed description"), g[0]["rank"]), reverse=True)
     records = []
-    remaining = 10000
+    remaining = 4200
     for i in range(4):
         for group in groups:
             if i < len(group):
+                group[i].pop("rank", None)
                 size = len(json.dumps(group[i], ensure_ascii=False))
                 if size > remaining:
                     continue
@@ -152,14 +215,15 @@ def schema(**fields):
     return dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
 
 
-ANSWER = schema(sentences=dict(type="array", items=schema(
+ANSWER = schema(status=dict(type="string", enum=["answer", "insufficient", "clarify", "conflict"]),
+                sentences=dict(type="array", items=schema(
     text=dict(type="string"), ids=dict(type="array", items=dict(type="integer")))))
 
 
 
 def chat(system, data):
     payload = dict(model="qwen3:4b", stream=False, think=False, format=ANSWER,
-                   options=dict(temperature=0, num_ctx=16384, num_predict=700),
+                   options=dict(temperature=0, num_ctx=8192, num_predict=480),
                    messages=[dict(role="system", content=system),
                              dict(role="user", content=json.dumps(
                                  data, ensure_ascii=False))])
@@ -167,7 +231,7 @@ def chat(system, data):
     with requests.Session() as session:
         session.trust_env = False
         response = session.post("http://127.0.0.1:11434/api/chat", json=payload,
-                                allow_redirects=False, timeout=(2, 90))
+                                allow_redirects=False, timeout=(2, 120))
         if response.status_code != 200:
             raise ValueError()
         return json.loads(response.json()["message"]["content"])
@@ -176,8 +240,18 @@ def chat(system, data):
 @lru_cache(maxsize=32)
 def cached_answer(serialized, bucket):
     data = json.loads(serialized)
-    sentences = chat(SYSTEM, data)["sentences"]
-    validate(sentences, data["passages"])
+    result = chat(SYSTEM, data)
+    status = result["status"]
+    if status in ("insufficient", "clarify"):
+        raise EvidenceGap(status)
+    if status not in ("answer", "conflict"):
+        raise ValueError()
+    sentences = result["sentences"]
+    chunks = validate(sentences, data["passages"])
+    if status == "conflict":
+        cited = {r["id"] for _, refs in chunks for r in refs}
+        if len(cited) < 2 or not DISPUTE.search(" ".join(s for s, _ in chunks)):
+            raise Rejected("conflicting accounts need explicit attribution")
     return sentences
 
 
@@ -187,6 +261,16 @@ def generate(value, records):
 
 
 NEGATIVE = re.compile(r"\b(no|not|never|denied|false|untrue)\b|n['’]t\b|(?:^|\s)(?:না|নয়|নেই)(?:\s|[।.,]|$)", re.I)
+
+
+HEDGE = re.compile(r"\b(should|could|might|would|reportedly|alleged|rumou?rs?|unconfirmed|"
+                   r"speculat\w*|propos\w*|expected|likely|predict\w*|may (?!\d)|warns? against|"
+                   r"in talks|best fit|tipped)\b|গুজব|জল্পনা|সম্ভাব|উচিত|পারে", re.I)
+DISPUTE = re.compile(r"disagree|conflict|disput|differ|contradict|মতভেদ|বিরোধ|ভিন্ন", re.I)
+
+
+class EvidenceGap(ValueError):
+    pass
 
 
 class Rejected(ValueError):
@@ -216,10 +300,14 @@ def validate(items, records):
         if (len(answer_terms) >= 4 and text.isascii() and support.isascii()
                 and not anchors.intersection(answer_terms)):
             raise Rejected("no shared terms with cited passages")
+        if all(HEDGE.search(r["text"] + " " + r.get("title", "")) for r in refs) and not HEDGE.search(text):
+            raise Rejected("uncertainty or opinion was dropped")
+        if re.fullmatch(r"(yes|no|হ্যাঁ|না)[.!।]?", text.strip(), re.I):
+            raise Rejected("bare verdict without an explanation")
         signs = {bool(NEGATIVE.search(fold(r["text"]))) for r in refs}
         if bool(NEGATIVE.search(fold(text))) not in signs:
             raise Rejected("negative wording differs from the cited passages")
-        if dates(text) - set().union(*(dates(r["text"]) for r in refs)):
+        if calendar_days(text) - set().union(*(calendar_days(r["text"]) for r in refs)):
             raise Rejected("date missing from cited passages")
         if numbers(text) - numbers(" ".join(r["text"] for r in refs)):
             raise Rejected("number missing from cited passages")
@@ -239,21 +327,63 @@ def validate(items, records):
     return chunks
 
 
+def incompatible(records):
+    """Surface literal opposites and competing dates for identical wording."""
+    signs, scheduled = {}, {}
+    month = "|".join(m + "[a-z]*" for m in MONTHS) + "|" + "|".join(BN_MONTHS)
+    day = r"\d{1,2}(?:st|nd|rd|th)?"
+    calendar = rf"(?<!\w)(?:{day}\s+(?:{month})|(?:{month})\s+{day})(?!\w)"
+    for r in records:
+        line = fold(r["text"]).translate(DIGITS).strip(" .!।")
+        key = " ".join(NEGATIVE.sub(" ", line).split())
+        sign = bool(NEGATIVE.search(line))
+        if key in signs and signs[key][0] != sign:
+            return (signs[key][1], r)
+        signs[key] = sign, r
+        if len(dates(line)) == 1:
+            key = re.sub(calendar, "<day>", line)
+            if key in scheduled and dates(scheduled[key]["text"]) != dates(line):
+                return (scheduled[key], r)
+            scheduled[key] = r
+    return ()
+
+
 def summarize(value, has_claims, sources, bodies):
     records = excerpts(value, sources, bodies)
     question = bool(QUESTION.search(value))
     chunks = []
     note = ""
-    if question and records:
+    problem = scope_issue(value, records)
+    if records:
         full = [r for r in records if not r["kind"].startswith("Feed description")]
         if full:
             records = [dict(r, id=i) for i, r in enumerate(full, 1)]
         else:
             note = "Only previews were readable. They cannot confirm the answer. "
-    if records and not note and os.getenv("NEWSGUARD_LOCAL_AI") == "1":
+    if question and records and not note and all(
+            HEDGE.search(r["text"] + " " + r["title"]) for r in records) and not HEDGE.search(value):
+        note = "These passages discuss possibilities or opinions. They cannot confirm the premise. "
+    conflict = incompatible(records)
+    if records and not conflict and not note and not problem and os.getenv("NEWSGUARD_LOCAL_AI") == "1":
         try:
             prompt = value if len(value)<=1800 else digest(list(lines(value)) or [value], set(terms(value)), 0)[:1800]
             chunks = validate(generate(prompt, records), records)
+            scope = " ".join(r["text"] for _, refs in chunks for r in refs)
+            if question and any(not place <= set(terms(scope)) for place in locations(value)):
+                chunks = []
+                note = "The cited passages do not establish the requested location. "
+            if question and (
+                    (years(value) and not years(value).intersection(years(scope))) or
+                    (seasons(value) and not seasons(value).intersection(seasons(scope))) or
+                    (RECURRING.search(value) and calendar_days(value)
+                     and not calendar_days(value).intersection(calendar_days(scope)))):
+                chunks = []
+                note = "The cited passages do not establish the requested date or season. "
+        except EvidenceGap as exc:
+            if str(exc) == "clarify":
+                problem = "Which event, date or edition do you mean?"
+            else:
+                note = "The passages do not establish a direct answer. "
         except Rejected as exc:
             note = f"Local answer failed validation ({exc}). "
         except requests.Timeout:
@@ -262,7 +392,15 @@ def summarize(value, has_claims, sources, bodies):
             note = "Could not connect to Ollama. Check that it is running. "
         except (requests.RequestException, KeyError, TypeError, ValueError, IndexError):
             note = "Ollama returned an error or an unreadable response. "
-    if chunks:
+    if problem:
+        basis = "Clarification needed"
+        chunks = [(problem, [])]
+    elif conflict:
+        basis = "Different accounts"
+        chunks = [("The passages give different accounts. Check whether they refer to the same event or an update.", list(conflict))]
+        if sum(len(r["text"].split()) for r in conflict) <= 75:
+            chunks.extend((r["text"], [r]) for r in conflict)
+    elif chunks:
         basis = "Local model answer · Check the cited passages"
     elif records:
         basis = note + "Related report excerpts · No generated answer"
@@ -274,7 +412,7 @@ def summarize(value, has_claims, sources, bodies):
                 chunks.append((r["text"], [r]))
                 seen.add(fold(r["text"]))
                 remaining -= size
-            if len(chunks) == 4:
+            if len(chunks) == (2 if question else 4):
                 break
     elif not question and (has_claims or len(list(lines(value)))>=2):
         basis = "Submitted story · Unverified"

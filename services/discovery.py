@@ -52,12 +52,14 @@ def bn(s):
 
 
 @lru_cache(maxsize=96)
-def gnews(query, language, bucket):
+def gnews(query, language, bucket, worldwide=False):
     response = requests.get(api.GNEWS_BASE_URL + "/search", timeout=6, params={
-        "q": query, "lang": language, "country": "in", "max": 10,
+        "q": query, "lang": language, "country": None if worldwide else "in", "max": 10,
         "sortby": "publishedAt", "apikey": api.GNEWS_API_KEY})
-    if response.status_code in (403, 429):
-        raise PermissionError()
+    if response.status_code == 403:
+        raise PermissionError("GNews denied access to this search (403).")
+    if response.status_code == 429:
+        raise PermissionError("GNews request limit reached (429).")
     response.raise_for_status()
     return response.json()["articles"]
 
@@ -101,7 +103,16 @@ def discover(parts, rss, checker=False):
         pair = next((v for v in pairs if len(v) == 2), None)
         english = pair[0] if pair else next((q for q in queries if not bn(q)), queries[0])
         bengali = pair[1] if pair else next((q for q in queries if bn(q)), queries[0])
-        for q, lang in ((english, "en"), (bengali, "bn")):
+        direct = [(english, "en", False), (bengali, "bn", False)]
+        if checker and english == bengali:
+            # Spend the second request on a broader search in the same
+            # language when no translated alias is available.
+            lang = "bn" if bn(english) else "en"
+            words = [w for w in english.split() if w not in
+                     {"will", "can", "could", "should", "happened", "recently"}]
+            focus = " ".join(words[:2]) or english
+            direct = [(english, lang, False), (focus, lang, True)]
+        for q, lang, worldwide in direct:
             if checker and ("?" in parts[0] or re.match(
                     r"^(is|are|who|why|when|where|how|what|which|did|will)\b", parts[0], re.I)):
                 # Search the event without presupposing the proposed date.
@@ -110,7 +121,7 @@ def discover(parts, rss, checker=False):
                 show = next((name for name in ALIASES[0][:2] if name in q), None)
                 if show:
                     q = show
-            jobs.append(("GNews", gnews, (q, lang, bucket)))
+            jobs.append(("GNews", gnews, (q, lang, bucket, worldwide)))
     for q in list(queries):
         if "bigg boss bangla" in q:
             queries.append(q.replace("bigg boss bangla", "bigg boss bengali"))
@@ -131,8 +142,8 @@ def discover(parts, rss, checker=False):
             try:
                 rows = task.result()
                 completed = True
-            except PermissionError:
-                notices.add("GNews access or quota limit reached.")
+            except PermissionError as exc:
+                notices.add(str(exc) if name == "GNews" else name + " access denied.")
                 continue
             except Exception:
                 notices.add(name + " search was incomplete.")
