@@ -39,15 +39,21 @@ Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTP
 
 The checker lists up to 40 links, removes repeated URLs, flags identical headlines and attempts up to eight direct article pages (100 paragraphs each). Google News wrapper links and links on the submitted hostname are headline only. Without direct links, claims may all remain unresolved.
 
-MATCH FOUND and NO MATCH FOUND describe related coverage. The separate claim labels are Supported (matching passage), Contradicted (limited explicit denial rules), Mixed (both), and Unresolved (insufficient evidence). The local summary uses templates and the submitted statements. The ring counts claims. Numbered references link to expandable passages. No ML or Gemini service runs.
+MATCH FOUND and NO MATCH FOUND describe related coverage. The separate claim labels are Supported (matching passage), Contradicted (limited explicit denial rules), Mixed (both), and Unresolved (insufficient evidence). News summary pools up to four relevant sentences per readable report. Numbered links lead to the exact passages. With local generation enabled, the model answers the submitted question or summarizes the news in up to 100 words. Without it, NewsGuard shows labelled excerpts or an evidence warning. An unverified submitted story can be summarized separately when no reports are readable. The ring counts claims. Numbered references link to expandable passages. Claim scoring stays rule-based and independent of the optional local model.
 
 Exact wording checks miss paraphrases and translations, and can misread quotations, dates, copied stories and missing context. Search aliases cover selected regional terms only. Results cannot establish truth or publisher independence.
+
+### Free local answers on Windows
+
+Install [Ollama](https://ollama.com/download/windows), open it and run `ollama pull qwen3:4b`. Add `NEWSGUARD_LOCAL_AI=1` to the local .env and restart Flask. No cloud API key is required for generation. The model needs several GB of memory. The app contacts only the loopback Ollama endpoint for generation. Set the flag to 0 to disable it.
+
+The model sees selected passages and up to 1,800 input characters. NewsGuard rejects responses exceeding 100 whitespace-separated words, invalid passage IDs and unsupported digit strings. These checks cannot guarantee factual agreement, correct dates, or resistance to misleading input. Inspect the cited passages. Model failures fall back to excerpts. Tests simulate model responses.
 
 ## Routes and API
 
 `/` and `/search` display feeds. `/news` displays the article preview. `/detect` opens the checker. Footer links open `/privacy` and `/terms`.
 
-Send JSON to `POST /api/detect`, for example `{"query":"Kolkata Metro timetable"}`. Supply `query`, or `title` and `text` together, or `article_url`, in that order of precedence. Responses include `success`, `status`, `claim`, `query`, `sources`, `claims`, `summary`, `supported` and `notices`. Invalid input returns HTTP 400 and unavailable lookups return HTTP 503.
+Send JSON to `POST /api/detect`, for example `{"query":"Kolkata Metro timetable"}`. Supply `query`, or `title` and `text` together, or `article_url`, in that order of precedence. Responses include `success`, `status`, `claim`, `query`, `sources`, `claims`, `summary`, `summary_basis`, `summary_source`, `summary_sources`, `summary_parts`, `supported` and `notices`. Invalid input returns HTTP 400 and unavailable lookups return HTTP 503.
 
 ## Code and checks
 

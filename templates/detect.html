@@ -15,9 +15,14 @@
   {% if result %}
   <link rel="stylesheet" href="/static/css/findings.css">
   <section class="findings" aria-labelledby="summary">
-    <h2 id="summary">NewsGuard summary</h2>
+    <h2 id="summary">News summary</h2>
+    <p class="muted">{{ result.summary_basis }}</p>
+    <p dir="auto">{% for part in result.summary_parts %}
+      {{ part.text }} {% for n in part.refs %}<a href="#source-{{ n }}" aria-label="Source {{ n }}">[{{ n }}]</a> {% endfor %}
+    {% endfor %}</p>
+    <hr>
+    <h2>Verification</h2>
     {% if not result.sources %}<h3>NO MATCH FOUND</h3>{% else %}<p class="meta">{{ result.status }} · Related coverage</p>{% endif %}
-    <p>{{ result.summary }}</p>
     {% for notice in result.notices %}<p class="muted">{{ notice }}</p>{% endfor %}
     {% set n = result.claims|length %}
     {% if n %}
@@ -52,6 +57,9 @@
       <p class="meta">[{{ loop.index }}] {{ item.publisher }} · {{ item.date|news_date or 'Date unavailable' }}</p>
       <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
       <p>{{ item.reason }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
+      {% if item.summary_quotes %}<details><summary>Passages used in the summary</summary>
+        {% for line in item.summary_quotes %}<blockquote dir="auto">{{ line }}</blockquote>{% endfor %}
+      </details>{% endif %}
       {% for passage in item.passages %}
       <details><summary>Claim {{ passage.claim }} · {{ passage.label }} · Read passage</summary>
         <blockquote>{{ passage.text }}</blockquote>
