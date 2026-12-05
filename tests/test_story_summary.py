@@ -5,12 +5,14 @@ from app import app
 from services.story_summary import summarize
 
 
+@patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "0"})
 class SummaryTests(unittest.TestCase):
     def test_article_digest(self):
         story = ("Kolkata Metro will run extra trains on Sunday. "
                  "The last train leaves at 11 pm. Tickets will cost the usual fare. "
                  "The operator denied reports of a fare increase.")
-        text, basis, ref = summarize(story, True, [], [])
+        result = summarize(story, True, [], [])
+        text, basis, ref = result["summary"], result["summary_basis"], result["summary_source"]
         self.assertIn("extra trains", text)
         self.assertIn("denied", text)
         self.assertLess(len(text), len(story))
@@ -35,6 +37,24 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("Headline only", client.post("/api/detect", json=data).json["summary_basis"])
 
     def test_no_evidence(self):
-        self.assertEqual(summarize("Metro schedule", False, [], [])[0], "")
+        self.assertIn("enough detail", summarize("Metro schedule", False, [], [])["summary"])
         claim = "Kolkata Metro will not close on Friday."
-        self.assertEqual(summarize(claim, True, [], [])[0], claim)
+        self.assertEqual(summarize(claim, True, [], [])["summary"], claim)
+
+    @patch("services.story_summary.generate")
+    def test_question_and_multiple_sources(self, model):
+        sources = [dict(title="Metro delay", date=""), dict(title="Metro repair", date="")]
+        bodies = [["Metro trains stopped because a cable failed."], ["Metro crews replaced the cable."]]
+        question = "Why did Metro trains stop and what happened next?"
+        with patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "1"}):
+            model.return_value = [dict(text="A cable failed and crews replaced it.", ids=[1,2])]
+            result = summarize(question, False, sources, bodies)
+            self.assertEqual(model.call_args.args[0], question)
+            self.assertEqual(result["summary_sources"], [1,2])
+            self.assertEqual(result["summary"], model.return_value[0]["text"])
+            for bad in [dict(text="Yes", ids=[99]), dict(text="Delay of 90 minutes.", ids=[1]),
+                        dict(text="word "*101, ids=[1])]:
+                model.return_value = [bad]
+                result = summarize(question, False, sources, bodies)
+                self.assertIn("failed validation", result["summary_basis"])
+                self.assertLessEqual(len(result["summary"].split()),100)

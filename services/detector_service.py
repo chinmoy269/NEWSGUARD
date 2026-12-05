@@ -153,8 +153,8 @@ def check_news(value):
         labels = {ref["label"] for ref in claim["refs"]}
         label = "Mixed" if len(labels)>1 else next(iter(labels), "Unresolved")
         claim["label"] = label
-    summary, basis, reference = summarize(value, bool(claims), sources, bodies)
+    digest = summarize(value, bool(claims), sources, bodies)
     return dict(status="MATCH FOUND" if sources else "NO MATCH FOUND", claim=value,
                 query=" ".join(terms(parts[0])[:10]), claims=claims, sources=sources,
                 supported=sum(c["label"]=="Supported" for c in claims),
-                summary=summary, summary_basis=basis, summary_source=reference, notices=notes+warnings)
+                notices=notes+warnings, **digest)

@@ -14,7 +14,7 @@ import requests
 from services import news_api as api
 
 
-STOP = set("a an the is are was were of for in on at to and or with by from as it has have had this that news latest updates did does do what when where how about please tell me whether খবর".split())
+STOP = set("a an the is are was were of for in on at to and or with by from as it has have had this that news latest updates did does do who why which what when where how about please tell me whether খবর".split())
 ALIASES = (
     ("bigg boss bangla", "বিগ বস বাংলা", "bigg boss bengali", "বিগবস বাংলা", "big boss bangla"),
     ("kolkata", "কলকাতা", "calcutta", "কলকাতায়", "কলকাতার"),
@@ -29,6 +29,9 @@ def fold(s):
 
 def terms(s, language=0):
     s = " ".join(fold(s).split())
+    s = re.sub(r"\bbig boss\b", "bigg boss", s)
+    if "bigg boss" in s:
+        s = re.sub(r"\bfinal\b", "finale", s)
     for aliases in ALIASES:
         pattern = "|".join(re.escape(fold(x)) for x in sorted(aliases, key=len, reverse=True))
         s = re.sub(r"(?<!\w)(?:" + pattern + r")(?!\w)", aliases[language], s)
@@ -94,6 +97,11 @@ def discover(parts, rss, checker=False):
         english = pair[0] if pair else next((q for q in queries if not bn(q)), queries[0])
         bengali = pair[1] if pair else next((q for q in queries if bn(q)), queries[0])
         for q, lang in ((english, "en"), (bengali, "bn")):
+            if checker and ("?" in parts[0] or re.match(
+                    r"^(is|are|who|why|when|where|how|what|which|did|will)\b", parts[0], re.I)):
+                # Search the event without presupposing the proposed date.
+                q = re.split(r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", q)[0].strip() or q
+                q = " ".join(q.split()[:5])
             jobs.append(("GNews", gnews, (q, lang, bucket)))
     for q in list(queries):
         if "bigg boss bangla" in q:
