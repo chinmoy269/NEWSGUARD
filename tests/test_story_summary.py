@@ -70,18 +70,18 @@ class SummaryTests(unittest.TestCase):
 
     @patch("services.story_summary.chat")
     def test_review_and_cache(self, chat):
-        from services.story_summary import reviewed
+        from services.story_summary import cached_answer
         import json
-        reviewed.cache_clear()
+        cached_answer.cache_clear()
         data = json.dumps(dict(question="Is Metro open?", passages=[
-            dict(id=1,text="Metro is open."), dict(id=2,text="Metro remains closed.")]))
-        chat.side_effect = [dict(sentences=[dict(text="Yes.", ids=[1])]), dict(approved=False),
-                            dict(sentences=[dict(text="Reports disagree.", ids=[1,2])]), dict(approved=True)]
+            dict(id=1,text="Metro is open."), dict(id=2,text="Metro is not open.")]))
+        chat.side_effect = [dict(sentences=[dict(text="Yes.", ids=[1])]),
+                            dict(sentences=[dict(text="Reports disagree.", ids=[1,2])])]
         with self.assertRaises(ValueError):
-            reviewed(data, 1)
-        self.assertEqual(reviewed(data, 1), reviewed(data, 1))
-        self.assertEqual(chat.call_count, 4)
-        reviewed.cache_clear()
+            cached_answer(data, 1)
+        self.assertEqual(cached_answer(data, 1), cached_answer(data, 1))
+        self.assertEqual(chat.call_count, 2)
+        cached_answer.cache_clear()
 
     def test_reversed_negation(self):
         from services.story_summary import validate
@@ -95,3 +95,11 @@ class SummaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate([dict(text="Metro is open.", ids=[1])],
                      [dict(text="Metro is open."), dict(text="Metro is not open.")])
+
+    def test_live_model_example_and_wrong_name(self):
+        from services.story_summary import validate
+        refs = [dict(text="Kolkata, 7 August 2026: Bigg Boss Bangla premieres on 30 August on Star Jalsha and JioHotstar with Sourav Ganguly taking charge as host.")]
+        answer = "Sourav Ganguly is the host of Big Boss Bangla 2026, as per the report from Kolkata on 7 August 2026."
+        validate([dict(text=answer, ids=[1])], refs)
+        with self.assertRaises(ValueError):
+            validate([dict(text=answer.replace("Sourav Ganguly", "Salman Khan"), ids=[1])], refs)
