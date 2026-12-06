@@ -182,6 +182,47 @@ def news_details():
     )
 
 
+@app.template_filter("public_summary")
+def public_summary(result):
+    """Keep diagnostics and attribution in Sources without rewriting quotes."""
+    import re
+    from urllib.parse import urlsplit
+    basis = result["summary_basis"]
+    label = ""
+    if "excerpts" in basis or "Related passages" in basis:
+        label = "Source excerpts · Answer unconfirmed"
+    elif basis.startswith("Submitted story"):
+        label = "Submitted story · Unverified"
+    elif basis in ("Different accounts", "Clarification needed", "Headline only"):
+        label = basis
+    elif basis.startswith("Insufficient evidence"):
+        label = "Insufficient evidence"
+
+    parts = result["summary_parts"]
+    names = {"gemini", "tavily"}
+    for item in result["sources"]:
+        host = (urlsplit(item["url"]).hostname or "").removeprefix("www.")
+        names.update((host, item["publisher"].casefold()))
+        brand = host.split(".")[0]
+        if len(brand) >= 4 and brand not in {"news", "sports", "daily", "times"}:
+            names.add(brand)
+    query = result.get("claim", "").casefold()
+    if basis.startswith("Gemini answer"):
+        parts = [dict(p) for p in parts]
+        for name in sorted(names - {""}, key=len, reverse=True):
+            for part in parts:
+                part["text"] = re.sub(r"^according to (?:the )?" + re.escape(name) + r",\s*",
+                                      "One report says ", part["text"], flags=re.I)
+    body = " ".join(p["text"] for p in parts).casefold()
+    for name in names - {""}:
+        pattern = r"(?<!\w)" + re.escape(name) + r"(?!\w)"
+        if re.search(pattern, body) and not re.search(pattern, query):
+            # Do not strip attribution from an opinion or alter quoted evidence.
+            refs = sorted({n for p in parts for n in p["refs"]})
+            return label, [dict(text="Read the attributed account in Sources below.", refs=refs)]
+    return label, parts
+
+
 @app.route("/detect", methods=["GET", "POST"])
 def detect():
     query = ""

@@ -111,6 +111,20 @@ jobs:
                   extracted = page.locator("#query").input_value()
                   assert expected in extracted, (language, extracted, page.locator("#ocr-status").text_content())
                   report["ocr_"+language] = extracted
+              sample = dict(summary_basis="Gemini answer", status="MATCH FOUND", claims=[],
+                            summary_parts=[dict(text="The library reopened on Monday.", refs=[1])],
+                            notices=["Tavily Search returned source links."],
+                            sources=[dict(title="Library reopens", publisher="Sample Daily", date="",
+                                          url="https://example.org/story", group=1, reason="Article text checked")])
+              with patch("app.check_news", return_value=sample):
+                  page.locator("#query").fill("When did the library reopen?")
+                  page.get_by_role("button", name="Search sources").click()
+                  box = page.locator('[aria-labelledby="summary"]')
+                  assert "Monday" in box.inner_text() and "MATCH FOUND" in box.inner_text()
+                  assert all(word not in box.inner_text() for word in ("Gemini", "Tavily", "Sample Daily", "Strict wording"))
+                  for width in (390, 1280):
+                      page.set_viewport_size({"width": width, "height": 900})
+                      page.screenshot(path=str(out/f"results-{width}.png"), full_page=True)
               with patch("services.detector_service.search_google_news_rss", return_value=[]):
                   page.locator("#query").fill("Test headline edited after OCR")
                   page.get_by_role("button", name="Search sources").click()
