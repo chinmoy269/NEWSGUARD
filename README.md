@@ -53,7 +53,7 @@ Exact wording checks miss paraphrases and translations, and can misread quotatio
 
 Install [Ollama](https://ollama.com/download/windows), open it and run `ollama pull qwen3:4b`. Add `NEWSGUARD_LOCAL_AI=1` to the local .env and restart Flask. No cloud API key is required for generation. The model needs several GB of memory. The app contacts only the loopback Ollama endpoint for generation. Set the flag to 0 to disable it.
 
-The model sees selected passages and up to 1,800 input characters. NewsGuard rejects responses exceeding 100 whitespace-separated words, invalid passage IDs and unsupported digit strings. These checks cannot guarantee factual agreement, correct dates, or resistance to misleading input. Inspect the cited passages. Model failures fall back to excerpts. Tests simulate model responses.
+The model sees selected passages and up to 800 input characters. NewsGuard rejects responses exceeding 100 whitespace-separated words, invalid passage IDs and unsupported digit strings. These checks cannot guarantee factual agreement, correct dates, or resistance to misleading input. Inspect the cited passages. Model failures fall back to excerpts. Tests simulate model responses.
 
 ## Routes and API
 
@@ -76,3 +76,5 @@ Summary selection filters conflicting explicit years and caps selected passage r
 For simple English present-tense IPL captain questions without a season, NewsGuard first tries the official team listing. A readable captain field yields a cited answer without a model call. Other searches follow the usual workflow. A listing may lag an announcement and does not establish a future appointment. All inputs exclude feed previews from generation. Preview-only questions explain the evidence gap and link to the previews. Topic searches can show labelled excerpts. Local failures distinguish timeout, connectivity, malformed response and validation errors.
 
 The checker prioritizes different publishers, attempts a second batch when evidence is sparse, and filters common explicit season, date and place mismatches. Some recurring-event questions ask for a date. Literal opposing reports or competing dates in otherwise identical wording are shown together. The local model can indicate missing evidence, ambiguity or conflict. Generation uses a smaller context and a 120-second read timeout. These are limited language rules and can miss context or ask for unnecessary clarification. Neither the model nor the claim count guarantees truth.
+
+For slower local machines, Qwen3 receives at most five ranked passages within a compact text budget and stays loaded for 15 minutes when resources permit. Validation and literal conflict checks retain the broader selection. Shorter context can omit relevant details. Local speed depends on hardware and load.
