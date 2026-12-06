@@ -6,7 +6,7 @@ from services.story_summary import Rejected
 
 
 class LabelTests(unittest.TestCase):
-    @patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "1"})
+    @patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": "test-key"})
     @patch("services.story_summary.generate", side_effect=Rejected("conflicting accounts need explicit attribution"))
     @patch("services.detector_service.read", return_value=["The River bridge closed for repairs."])
     @patch("services.detector_service.discover")

@@ -1,4 +1,4 @@
-"""Build a short local digest from readable reports, independently of claim scoring."""
+"""Build a cited digest from readable reports, independently of claim scoring."""
 import json
 import os
 import time
@@ -7,7 +7,7 @@ import re
 
 import requests
 
-from services.discovery import fold, terms
+from services.discovery import fold, terms, overlap
 
 # Keep initials, common titles and decimals together.
 BREAK = re.compile(r"(?<!\b[A-Z]\.)(?<!Dr\.)(?<!Mr\.)(?<!Ms\.)(?<!Mrs\.)(?<=[.!?])\s+|(?<=।)\s*|\n+")
@@ -134,8 +134,35 @@ def scope_issue(value, records):
     return ""
 
 
+DATE_QUERY = re.compile(r"\b(when|date|schedule)\b|কবে|তারিখ", re.I)
+RELEASE = re.compile(r"\b(releas\w*|premier\w*|launch\w*|debut\w*|theat(?:er|re)s?|cinemas?|opens?)\b|মুক্তি", re.I)
+EXTRA = re.compile(r"\b(trailer|teaser|preview|soundtrack|pre[- ]?order|tickets? go on sale)\b", re.I)
+OUTDATED = re.compile(r"\b(originally|previously|earlier|rumou?r|might|could|may move|tentative)\b", re.I)
+GENERIC = set("date release released launch premiere schedule scheduled happen happened will would can why reason cause name current".split())
+
+
+def relevance(value, subject, title, row, tokens):
+    hits = overlap(subject, tokens)
+    score = 5 * len(hits) / max(1, len(subject))
+    if DATE_QUERY.search(value):
+        if RELEASE.search(value) and not EXTRA.search(value) and EXTRA.search(title + " " + row):
+            return None
+        if calendar_days(row):
+            score += 6
+            if RELEASE.search(value) and RELEASE.search(row):
+                score += 5
+        if OUTDATED.search(title + " " + row):
+            score -= 6
+    if re.search(r"\bwhy\b|কেন", value, re.I) and re.search(
+            r"because|due to|caused by|following|কারণে", row, re.I):
+        score += 5
+    return score
+
+
 def excerpts(value, sources, bodies):
-    topic = set(terms(value))
+    ordered = terms(value)[:80]
+    subject = [w for w in ordered if w not in GENERIC and not w.isdecimal()]
+    topic = set(ordered)
     wanted = years(value)
     edition = seasons(value)
     places = locations(value) if QUESTION.search(value) else []
@@ -159,7 +186,10 @@ def excerpts(value, sources, bodies):
         if days and not days.intersection(calendar_days(" ".join(rows))):
             continue
         ranked = []
-        matched = [len(set(terms(row)) & topic) for row in rows]
+        tokens = [terms(row) for row in rows]
+        matched = [len(overlap(ordered, words)) for words in tokens]
+        heading_hits = overlap(subject, terms(heading))
+        named = bool(subject and len(heading_hits) >= min(2, len(subject)))
         for i, row in enumerate(rows):
             if edition and seasons(row) and not edition.intersection(seasons(row)):
                 continue
@@ -169,9 +199,14 @@ def excerpts(value, sources, bodies):
                 continue
             if len(row) > 480 or len(row.split()) > 90:
                 continue
-            if not matched[i] and not any(matched[max(0,i-1):i+2]):
+            weight = relevance(value, subject, heading, row, tokens[i])
+            if weight is None:
                 continue
-            score = (4*bool(days & calendar_days(row)) + 2*bool(wanted & years(row)) + min(matched[i], 4) + 3*bool(CONTEXT.search(row)) +
+            if DATE_QUERY.search(value) and subject and not named and not overlap(subject, tokens[i]):
+                continue
+            if not named and not matched[i] and not any(matched[max(0,i-1):i+2]):
+                continue
+            score = (weight + 4*bool(days & calendar_days(row)) + 2*bool(wanted & years(row)) + min(matched[i], 4) + bool(CONTEXT.search(row)) +
                      3*any(re.search(h, row, re.I) for h in hints) + 1/(i+1))
             ranked.append((score, -i, row))
         group = []
@@ -214,7 +249,7 @@ ANSWER = schema(status=dict(type="string", enum=["answer", "insufficient", "clar
 
 def compact(data):
     selected = []
-    budget = 1400
+    budget = 4200
     seen = set()
     for row in data["passages"]:
         line = row["text"]
@@ -225,26 +260,40 @@ def compact(data):
         selected.append(dict(id=row["id"], text=line, published=row.get("published", "")[:30],
                              title=row.get("title", "")[:65]))
         budget -= len(line) + 80
-        if len(selected) == 5:
+        if len(selected) == 16:
             break
     return dict(question=data["question"], passages=selected)
 
 
+class ProviderError(Exception):
+    pass
+
+
 def chat(system, data):
-    data = compact(data)
-    payload = dict(model="qwen3:4b", stream=False, keep_alive="15m", think=False, format=ANSWER,
-                   options=dict(temperature=0, num_ctx=4096, num_predict=2048),
-                   messages=[dict(role="system", content=system),
-                             dict(role="user", content=json.dumps(
-                                 data, ensure_ascii=False, separators=(",", ":")))])
-    # No remote endpoint, environment proxy or redirects.
-    with requests.Session() as session:
-        session.trust_env = False
-        response = session.post("http://127.0.0.1:11434/api/chat", json=payload,
-                                allow_redirects=False, timeout=(2, 120))
-        if response.status_code != 200:
-            raise ValueError()
-        return json.loads(response.json()["message"]["content"])
+    key = os.getenv("NEWSGUARD_GEMINI_KEY", "").strip()
+    if not key:
+        raise ProviderError("Gemini is off. Add NEWSGUARD_GEMINI_KEY to .env and restart Flask.")
+    payload = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": [{"text": json.dumps(compact(data), ensure_ascii=False)}]}],
+        "generationConfig": {"responseMimeType": "application/json",
+                             "responseJsonSchema": ANSWER, "maxOutputTokens": 4096},
+    }
+    response = requests.post(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        headers={"x-goog-api-key": key}, json=payload, timeout=(4, 45), allow_redirects=False)
+    code = response.status_code
+    if code == 429:
+        raise ProviderError("Gemini quota or rate limit reached. Try again later.")
+    if code in (400, 401, 403, 404):
+        raise ProviderError(f"Gemini declined the request ({code}). Check the key and model access.")
+    if code != 200:
+        raise ProviderError(f"Gemini unavailable (HTTP {code}).")
+    candidates = response.json().get("candidates")
+    if not candidates or candidates[0].get("finishReason") != "STOP":
+        raise ProviderError("Gemini did not return a complete answer.")
+    parts = candidates[0]["content"]["parts"]
+    return json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
 
 
 @lru_cache(maxsize=32)
@@ -340,14 +389,23 @@ def validate(items, records):
     return chunks
 
 
-def incompatible(records):
+def incompatible(records, value=""):
     """Surface literal opposites and competing dates for identical wording."""
     signs, scheduled = {}, {}
+    event = [w for w in terms(value) if w not in GENERIC and not w.isdecimal()]
+    first_date = None
     month = "|".join(m + "[a-z]*" for m in MONTHS) + "|" + "|".join(BN_MONTHS)
     day = r"\d{1,2}(?:st|nd|rd|th)?"
     calendar = rf"(?<!\w)(?:{day}\s+(?:{month})|(?:{month})\s+{day})(?!\w)"
     for r in records:
         line = fold(r["text"]).translate(DIGITS).strip(" .!।")
+        days = calendar_days(line)
+        if (event and DATE_QUERY.search(value) and RELEASE.search(value)
+                and RELEASE.search(line) and len(days) == 1 and not OUTDATED.search(line)
+                and set(event) <= overlap(event, terms(line))):
+            if first_date and calendar_days(first_date["text"]) != days:
+                return first_date, r
+            first_date = r
         key = " ".join(NEGATIVE.sub(" ", line).split())
         sign = bool(NEGATIVE.search(line))
         if key in signs and signs[key][0] != sign:
@@ -377,9 +435,11 @@ def summarize(value, has_claims, sources, bodies):
     if question and records and not note and all(
             HEDGE.search(r["text"] + " " + r["title"]) for r in records) and not HEDGE.search(value):
         note = "These passages discuss possibilities or opinions. They cannot confirm the premise. "
-    conflict = incompatible(records)
-    if records and not conflict and not note and not problem and os.getenv("NEWSGUARD_LOCAL_AI") == "1":
+    conflict = incompatible(records, value)
+    if records and not conflict and not note and not problem:
         try:
+            if not os.getenv("NEWSGUARD_GEMINI_KEY", "").strip():
+                raise ProviderError("Gemini is off. Add NEWSGUARD_GEMINI_KEY to .env and restart Flask.")
             prompt = value if len(value)<=800 else digest(list(lines(value)) or [value], set(terms(value)), 0)[:800]
             chunks = validate(generate(prompt, records), records)
             scope = " ".join(r["text"] for _, refs in chunks for r in refs)
@@ -400,13 +460,15 @@ def summarize(value, has_claims, sources, bodies):
                 note = "The passages do not establish a direct answer. "
         except Rejected as exc:
             rejected = True
-            note = f"Local answer failed validation ({exc}). "
+            note = f"Gemini answer failed validation ({exc}). "
+        except ProviderError as exc:
+            note = str(exc) + " "
         except requests.Timeout:
-            note = "Ollama timed out. "
+            note = "Gemini timed out. "
         except requests.ConnectionError:
-            note = "Could not connect to Ollama. Check that it is running. "
-        except (requests.RequestException, KeyError, TypeError, ValueError, IndexError):
-            note = "Ollama returned an error or an unreadable response. "
+            note = "Could not connect to Gemini. Check your internet connection. "
+        except (requests.RequestException, KeyError, TypeError, ValueError, IndexError, AttributeError, RecursionError):
+            note = "Gemini returned an error or an unreadable response. "
     if problem:
         basis = "Clarification needed"
         chunks = [(problem, [])]
@@ -416,7 +478,10 @@ def summarize(value, has_claims, sources, bodies):
         if sum(len(r["text"].split()) for r in conflict) <= MAX_WORDS - len(chunks[0][0].split()):
             chunks.extend((r["text"], [r]) for r in conflict)
     elif chunks:
-        basis = "Local model answer · Check the cited passages"
+        basis = "Gemini answer · Check the cited passages"
+    elif question and records and note.startswith("The passages"):
+        basis = note + "Related passages · Direct answer unconfirmed"
+        chunks = [(r["text"], [r]) for r in records[:2]]
     elif question and records and note.startswith((
             "Only previews", "These passages", "The cited passages", "The passages")):
         basis = "Insufficient evidence · " + note.strip()

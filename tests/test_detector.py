@@ -12,7 +12,7 @@ def headline(title):
 class DetectorTests(unittest.TestCase):
     def setUp(self):
         for mock in (patch("services.news_api.GNEWS_API_KEY", None),
-                     patch.dict("os.environ", {"NEWSGUARD_RSS": "", "TAVILY_API_KEY": "", "NEWSGUARD_LOCAL_AI": "0"}),
+                     patch.dict("os.environ", {"NEWSGUARD_RSS": "", "TAVILY_API_KEY": "", "NEWSGUARD_GEMINI_KEY": ""}),
                      patch("services.detector_service.read", return_value=[])):
             mock.start()
             self.addCleanup(mock.stop)

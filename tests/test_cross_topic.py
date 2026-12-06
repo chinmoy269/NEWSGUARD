@@ -10,7 +10,7 @@ def ask(q, *texts):
     return summarize(q, False, sources, [[text] for text in texts])
 
 
-@patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "1"})
+@patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": "test-key"})
 class TopicTests(unittest.TestCase):
     @patch("services.story_summary.generate")
     def test_transport_scope(self, model):
@@ -21,7 +21,7 @@ class TopicTests(unittest.TestCase):
         model.assert_not_called()
         model.return_value = [dict(text="Fog delayed flights in Delhi.", ids=[1])]
         result = ask("Why were flights delayed in Delhi on 6 May 2026?", line)
-        self.assertIn("Local model", result["summary_basis"])
+        self.assertIn("Gemini", result["summary_basis"])
 
     @patch("services.story_summary.generate")
     def test_conflict_and_speculation(self, model):
