@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/static/css/findings.css">
   <section class="findings" aria-labelledby="summary">
     <h2 id="summary">News summary</h2>
-    <p class="muted">{{ result.summary_basis }}</p>
+    <p class="muted">{% if result.summary_rejected %}Source excerpts · No generated answer{% else %}{{ result.summary_basis }}{% endif %}</p>
     <p dir="auto">{% for part in result.summary_parts %}
       {{ part.text }} {% for n in part.refs %}<a href="#source-{{ n }}" aria-label="Source {{ n }}">[{{ n }}]</a> {% endfor %}
     {% endfor %}</p>

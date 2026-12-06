@@ -53,11 +53,11 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(result["summary_sources"], [1,2])
             self.assertEqual(result["summary"], model.return_value[0]["text"])
             for bad in [dict(text="Yes", ids=[99]), dict(text="Delay of 90 minutes.", ids=[1]),
-                        dict(text="word "*101, ids=[1])]:
+                        dict(text="word "*501, ids=[1])]:
                 model.return_value = [bad]
                 result = summarize(question, False, sources, bodies)
                 self.assertIn("failed validation", result["summary_basis"])
-                self.assertLessEqual(len(result["summary"].split()),100)
+                self.assertLessEqual(len(result["summary"].split()),500)
 
     def test_wrong_year_and_swapped_month(self):
         from services.story_summary import excerpts, validate
@@ -103,3 +103,16 @@ class SummaryTests(unittest.TestCase):
         validate([dict(text=answer, ids=[1])], refs)
         with self.assertRaises(ValueError):
             validate([dict(text=answer.replace("Sourav Ganguly", "Salman Khan"), ids=[1])], refs)
+
+    def test_summary_word_boundaries(self):
+        from services.story_summary import validate, Rejected
+        refs = [dict(text="Library reports available.")]
+        for count in (1, 101, 500):
+            validate([dict(text="library " * count, ids=[1])], refs)
+        with self.assertRaisesRegex(Rejected, "over 500 words"):
+            validate([dict(text="library " * 250, ids=[1]),
+                      dict(text="library " * 251, ids=[1])], refs)
+        with self.assertRaises(Rejected):
+            validate([dict(text=" ", ids=[1])], refs)
+        result = summarize("library " * 520, True, [], [])
+        self.assertEqual(len(result["summary"].split()), 500)
