@@ -45,7 +45,7 @@ Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTP
 
 The checker lists up to 40 links, removes repeated URLs, flags identical headlines and can attempt eight direct (up to sixteen when fewer than three yield relevant passages) publisher article pages (100 paragraphs each). Google News wrapper links and links on the submitted hostname are headline only. Without direct links, claims may all remain unresolved.
 
-MATCH FOUND and NO MATCH FOUND describe related coverage. The separate claim labels are Supported (matching passage), Contradicted (limited explicit denial rules), Mixed (both), and Unresolved (insufficient evidence). News summary pools up to four relevant sentences per readable report. Numbered links lead to the exact passages. With local generation enabled, the model answers the submitted question or summarizes the news in up to 100 words. Without it, NewsGuard shows labelled excerpts or an evidence warning. An unverified submitted story can be summarized separately when no reports are readable. The ring counts claims. Numbered references link to expandable passages. Claim scoring stays rule-based and independent of the optional local model.
+MATCH FOUND and NO MATCH FOUND describe related coverage. The separate claim labels are Supported (matching passage), Contradicted (limited explicit denial rules), Mixed (both), and Unresolved (insufficient evidence). News summary pools up to four relevant sentences per readable report. Numbered links lead to the exact passages. With local generation enabled, the model answers the submitted question or summarizes the news in up to 500 words. Without it, NewsGuard shows labelled excerpts or an evidence warning. An unverified submitted story can be summarized separately when no reports are readable. The ring counts claims. Numbered references link to expandable passages. Claim scoring stays rule-based and independent of the optional local model.
 
 Exact wording checks miss paraphrases and translations, and can misread quotations, dates, copied stories and missing context. Search aliases cover selected regional terms only. Results cannot establish truth or publisher independence.
 
@@ -53,7 +53,7 @@ Exact wording checks miss paraphrases and translations, and can misread quotatio
 
 Install [Ollama](https://ollama.com/download/windows), open it and run `ollama pull qwen3:4b`. Add `NEWSGUARD_LOCAL_AI=1` to the local .env and restart Flask. No cloud API key is required for generation. The model needs several GB of memory. The app contacts only the loopback Ollama endpoint for generation. Set the flag to 0 to disable it.
 
-The model sees selected passages and up to 800 input characters. NewsGuard rejects responses exceeding 100 whitespace-separated words, invalid passage IDs and unsupported digit strings. These checks cannot guarantee factual agreement, correct dates, or resistance to misleading input. Inspect the cited passages. Model failures fall back to excerpts. Tests simulate model responses.
+The model sees selected passages and up to 800 input characters. NewsGuard rejects responses exceeding 500 whitespace-separated words, invalid passage IDs and unsupported digit strings. These checks cannot guarantee factual agreement, correct dates, or resistance to misleading input. Inspect the cited passages. Model failures fall back to excerpts. Tests simulate model responses.
 
 ## Routes and API
 
@@ -78,3 +78,5 @@ For simple English present-tense IPL captain questions without a season, NewsGua
 The checker prioritizes different publishers, attempts a second batch when evidence is sparse, and filters common explicit season, date and place mismatches. Some recurring-event questions ask for a date. Literal opposing reports or competing dates in otherwise identical wording are shown together. The local model can indicate missing evidence, ambiguity or conflict. Generation uses a smaller context and a 120-second read timeout. These are limited language rules and can miss context or ask for unnecessary clarification. Neither the model nor the claim count guarantees truth.
 
 For slower local machines, Qwen3 receives at most five ranked passages within a compact text budget and stays loaded for 15 minutes when resources permit. Validation and literal conflict checks retain the broader selection. Shorter context can omit relevant details. Local speed depends on hardware and load.
+
+The 500-word ceiling applies to the combined summary, excluding citation labels. Simple answers stay short. Longer drafts can hit the local token or timeout limit before reaching 500 words.
