@@ -68,7 +68,9 @@ Choose status answer, conflict (explain and cite both sides), clarify (ambiguous
 event), or insufficient (missing evidence). For the last two use no sentences.
 Keep simple answers brief. Expand detailed stories only as evidence permits.
 Never pad. Use 1 to {MAX_WORDS} words total, each sentence with
-supporting passage ids. No invented details or links."""
+supporting passage ids. Prefer primary sources. Answer only the fact asked.
+Omit incidental rankings and superlatives. Historical records need an explicit
+time qualifier. Never present an old record as current. No invented details or links."""
 
 
 DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
@@ -215,7 +217,7 @@ def excerpts(value, sources, bodies):
             if ident in seen:
                 continue
             seen.add(ident)
-            group.append(dict(rank=weight, number=number, title=source["title"][:150],
+            group.append(dict(publisher=source.get("publisher", "")[:70], rank=weight, number=number, title=source["title"][:150],
                               kind=source.get("reason", ""), published=source["date"], position=-pos, text=row))
             if len(group) == 4:
                 break
@@ -257,7 +259,7 @@ def compact(data):
         if ident in seen or len(line) > budget:
             continue
         seen.add(ident)
-        selected.append(dict(id=row["id"], text=line, published=row.get("published", "")[:30],
+        selected.append(dict(publisher=row.get("publisher", ""), id=row["id"], text=line, published=row.get("published", "")[:30],
                              title=row.get("title", "")[:65]))
         budget -= len(line) + 80
         if len(selected) == 16:
@@ -354,6 +356,9 @@ def validate(items, records):
         # Reject new Latin-script full names; require a lexical anchor
         # for longer same-script answers. Translation remains less certain.
         support = " ".join(r["text"] for r in refs)
+        if (re.search(r"\b(?:\w+est ever|of all time|to date|still holds the record)\b", text, re.I)
+                and not re.search(r"\b(?:at the time|as of \d{4}|then-record)\b", text, re.I)):
+            raise Rejected("record claim needs a time qualifier")
         anchors = set(terms(support))
         for name in re.findall(r"\b[A-Z][a-z]+(?: [A-Z][a-z]+)+\b", text):
             if set(terms(name)) - anchors - {"yes", "no", "according"}:

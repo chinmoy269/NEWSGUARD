@@ -12,6 +12,8 @@ import requests
 
 BASE = "https://api.tavily.com/"
 LOCK = Lock()
+SOCIAL = ("facebook.com", "instagram.com", "x.com", "twitter.com", "tiktok.com",
+          "reddit.com", "pinterest.com", "threads.net", "youtube.com")
 
 
 class Unavailable(Exception):
@@ -26,8 +28,10 @@ def request(path, key, payload=None):
             code = response.status_code
             if code in (401, 403):
                 raise Unavailable("Tavily denied access. Check TAVILY_API_KEY and its permissions.")
-            if code in (402, 429, 432, 433):
-                raise Unavailable("Tavily reported a credit or request limit.")
+            if code == 429:
+                raise Unavailable(f"Tavily {path} rate limit (429). Wait a minute and retry.")
+            if code in (402, 432, 433):
+                raise Unavailable("Tavily reported a credit or account limit. Check the free allowance.")
             if code != 200:
                 raise Unavailable(f"Tavily {path} returned HTTP {code}.")
             data = bytearray()
@@ -73,7 +77,9 @@ def normalize(row):
         return None
     try:
         parsed = urlsplit(url)
-        host = parsed.hostname or ""
+        host = (parsed.hostname or "").rstrip(".")
+        if any(host == site or host.endswith("." + site) for site in SOCIAL):
+            return None
         if (parsed.scheme not in ("https", "http") or parsed.username is not None
                 or parsed.port not in (None, 80, 443) or "." not in host or len(url) > 4096
                 or re.search(r"[\s\\\x00-\x1f]", url) or host.endswith((".local", ".localhost"))):
@@ -102,7 +108,7 @@ def cached(key, query, bucket):
     check_budget(request("usage", key))
     response = request("search", key, dict(
         query=query, topic="general", search_depth="basic", auto_parameters=False,
-        max_results=8, include_raw_content="text", include_answer=False,
+        exclude_domains=list(SOCIAL), max_results=8, include_raw_content="text", include_answer=False,
         include_published_date=True))
     rows = response.get("results")
     if not isinstance(rows, list):
