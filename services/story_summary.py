@@ -7,7 +7,7 @@ import re
 
 import requests
 
-from services.discovery import fold, terms
+from services.discovery import fold, terms, overlap
 
 # Keep initials, common titles and decimals together.
 BREAK = re.compile(r"(?<!\b[A-Z]\.)(?<!Dr\.)(?<!Mr\.)(?<!Ms\.)(?<!Mrs\.)(?<=[.!?])\s+|(?<=।)\s*|\n+")
@@ -134,8 +134,35 @@ def scope_issue(value, records):
     return ""
 
 
+DATE_QUERY = re.compile(r"\b(when|date|schedule)\b|কবে|তারিখ", re.I)
+RELEASE = re.compile(r"\b(releas\w*|premier\w*|launch\w*|debut\w*|theat(?:er|re)s?|cinemas?|opens?)\b|মুক্তি", re.I)
+EXTRA = re.compile(r"\b(trailer|teaser|preview|soundtrack|pre[- ]?order|tickets? go on sale)\b", re.I)
+OUTDATED = re.compile(r"\b(originally|previously|earlier|rumou?r|might|could|may move|tentative)\b", re.I)
+GENERIC = set("date release released launch premiere schedule scheduled happen happened will would can why reason cause name current".split())
+
+
+def relevance(value, subject, title, row, tokens):
+    hits = overlap(subject, tokens)
+    score = 5 * len(hits) / max(1, len(subject))
+    if DATE_QUERY.search(value):
+        if RELEASE.search(value) and not EXTRA.search(value) and EXTRA.search(title + " " + row):
+            return None
+        if calendar_days(row):
+            score += 6
+            if RELEASE.search(value) and RELEASE.search(row):
+                score += 5
+        if OUTDATED.search(title + " " + row):
+            score -= 6
+    if re.search(r"\bwhy\b|কেন", value, re.I) and re.search(
+            r"because|due to|caused by|following|কারণে", row, re.I):
+        score += 5
+    return score
+
+
 def excerpts(value, sources, bodies):
-    topic = set(terms(value))
+    ordered = terms(value)[:80]
+    subject = [w for w in ordered if w not in GENERIC and not w.isdecimal()]
+    topic = set(ordered)
     wanted = years(value)
     edition = seasons(value)
     places = locations(value) if QUESTION.search(value) else []
@@ -159,7 +186,10 @@ def excerpts(value, sources, bodies):
         if days and not days.intersection(calendar_days(" ".join(rows))):
             continue
         ranked = []
-        matched = [len(set(terms(row)) & topic) for row in rows]
+        tokens = [terms(row) for row in rows]
+        matched = [len(overlap(ordered, words)) for words in tokens]
+        heading_hits = overlap(subject, terms(heading))
+        named = bool(subject and len(heading_hits) >= min(2, len(subject)))
         for i, row in enumerate(rows):
             if edition and seasons(row) and not edition.intersection(seasons(row)):
                 continue
@@ -169,9 +199,14 @@ def excerpts(value, sources, bodies):
                 continue
             if len(row) > 480 or len(row.split()) > 90:
                 continue
-            if not matched[i] and not any(matched[max(0,i-1):i+2]):
+            weight = relevance(value, subject, heading, row, tokens[i])
+            if weight is None:
                 continue
-            score = (4*bool(days & calendar_days(row)) + 2*bool(wanted & years(row)) + min(matched[i], 4) + 3*bool(CONTEXT.search(row)) +
+            if DATE_QUERY.search(value) and subject and not named and not overlap(subject, tokens[i]):
+                continue
+            if not named and not matched[i] and not any(matched[max(0,i-1):i+2]):
+                continue
+            score = (weight + 4*bool(days & calendar_days(row)) + 2*bool(wanted & years(row)) + min(matched[i], 4) + bool(CONTEXT.search(row)) +
                      3*any(re.search(h, row, re.I) for h in hints) + 1/(i+1))
             ranked.append((score, -i, row))
         group = []
@@ -340,14 +375,23 @@ def validate(items, records):
     return chunks
 
 
-def incompatible(records):
+def incompatible(records, value=""):
     """Surface literal opposites and competing dates for identical wording."""
     signs, scheduled = {}, {}
+    event = [w for w in terms(value) if w not in GENERIC and not w.isdecimal()]
+    first_date = None
     month = "|".join(m + "[a-z]*" for m in MONTHS) + "|" + "|".join(BN_MONTHS)
     day = r"\d{1,2}(?:st|nd|rd|th)?"
     calendar = rf"(?<!\w)(?:{day}\s+(?:{month})|(?:{month})\s+{day})(?!\w)"
     for r in records:
         line = fold(r["text"]).translate(DIGITS).strip(" .!।")
+        days = calendar_days(line)
+        if (event and DATE_QUERY.search(value) and RELEASE.search(value)
+                and RELEASE.search(line) and len(days) == 1 and not OUTDATED.search(line)
+                and set(event) <= overlap(event, terms(line))):
+            if first_date and calendar_days(first_date["text"]) != days:
+                return first_date, r
+            first_date = r
         key = " ".join(NEGATIVE.sub(" ", line).split())
         sign = bool(NEGATIVE.search(line))
         if key in signs and signs[key][0] != sign:
@@ -377,7 +421,7 @@ def summarize(value, has_claims, sources, bodies):
     if question and records and not note and all(
             HEDGE.search(r["text"] + " " + r["title"]) for r in records) and not HEDGE.search(value):
         note = "These passages discuss possibilities or opinions. They cannot confirm the premise. "
-    conflict = incompatible(records)
+    conflict = incompatible(records, value)
     if records and not conflict and not note and not problem and os.getenv("NEWSGUARD_LOCAL_AI") == "1":
         try:
             prompt = value if len(value)<=800 else digest(list(lines(value)) or [value], set(terms(value)), 0)[:800]
@@ -417,6 +461,9 @@ def summarize(value, has_claims, sources, bodies):
             chunks.extend((r["text"], [r]) for r in conflict)
     elif chunks:
         basis = "Local model answer · Check the cited passages"
+    elif question and records and note.startswith("The passages"):
+        basis = note + "Related passages · Direct answer unconfirmed"
+        chunks = [(r["text"], [r]) for r in records[:2]]
     elif question and records and note.startswith((
             "Only previews", "These passages", "The cited passages", "The passages")):
         basis = "Insufficient evidence · " + note.strip()

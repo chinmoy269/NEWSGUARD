@@ -43,6 +43,22 @@ def terms(s, language=0):
     return list(dict.fromkeys(w for w in re.findall(r"[\w\u0980-\u09ff]+", s) if w not in STOP))
 
 
+def stem(word):
+    if word.isascii() and len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def overlap(query_words, tokens):
+    """Loose matching for retrieval only. Never alter quoted or scored text."""
+    normalized = {stem(w) for w in tokens}
+    hits = {w for w in query_words if stem(w) in normalized}
+    for a, b in zip(query_words, query_words[1:]):
+        if min(len(a), len(b)) >= 2 and stem(a+b) in normalized:
+            hits.update((a,b))
+    return hits
+
+
 def variants(s):
     return list(dict.fromkeys(" ".join(terms(s, i)[:10])[:180] for i in (0, 1)))
 
@@ -107,6 +123,8 @@ def discover(parts, rss, checker=False):
             if len(pair) > 1:
                 translations.append(pair[0] if bn(part) else pair[-1])
         requests_to_make = list(dict.fromkeys(primary_queries + translations))
+        if len(requests_to_make) == 1 and re.search(r"\b(release date|launch date|opening date|premiere date)\b|মুক্তির তারিখ", parts[0], re.I):
+            requests_to_make.append("official announcement " + queries[0])
         tavily, messages = tavily_search.search(requests_to_make)
         notices.update(messages)
         if tavily and len(requests_to_make) > 2:
@@ -184,10 +202,14 @@ def discover(parts, rss, checker=False):
         raise OSError(" ".join(sorted(notices)))
     ranked = []
     for part in parts:
-        target = set(terms(part))
+        ordered = terms(part)
+        target = set(ordered)
         def score(a):
             headline = target & a["tokens"]
-            shared = headline | (target & a.get("body_tokens", set()))
+            shared = headline
+            if checker:
+                headline = overlap(ordered, a["tokens"])
+                shared = headline | overlap(ordered, a.get("body_tokens", set()))
             if len(shared) < min(2, len(target)) or not shared:
                 return ()
             if {"bigg", "boss", "bangla"} <= target and not {"bigg", "boss", "bangla"} <= shared:

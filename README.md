@@ -80,3 +80,5 @@ The checker prioritizes different publishers, attempts a second batch when evide
 For slower local machines, Qwen3 receives at most five ranked passages within a compact text budget and stays loaded for 15 minutes when resources permit. Validation and literal conflict checks retain the broader selection. Shorter context can omit relevant details. Local speed depends on hardware and load.
 
 The 500-word ceiling applies to the combined summary, excluding citation labels. Simple answers stay short. Longer drafts can hit the local token or timeout limit before reaching 500 words.
+
+Checker ranking allows common plural and joined-word variants, prioritizes dates and explanations, and separates some related events such as trailer premieres. Explicit release or launch date queries can use the second basic Tavily search for official announcements. Search terms do not establish source authority. These heuristics may miss alternative wording and regional dates. When the model abstains, cited passages remain labelled unconfirmed.
