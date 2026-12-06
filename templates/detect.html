@@ -16,14 +16,26 @@
   <link rel="stylesheet" href="/static/css/findings.css">
   <section class="findings" aria-labelledby="summary">
     <h2 id="summary">News summary</h2>
-    <p class="muted">{% if result.summary_rejected %}Source excerpts · No generated answer{% else %}{{ result.summary_basis }}{% endif %}</p>
+    {% set basis = result.summary_basis %}
+    {% if result.summary_rejected or 'excerpts' in basis or 'Related passages' in basis %}
+      <p class="muted">Source excerpts · No generated answer</p>
+    {% elif basis.startswith('Insufficient evidence') %}<p class="muted">Insufficient evidence</p>
+    {% elif basis in ['Headline only', 'Different accounts', 'Clarification needed', 'Submitted story · Unverified'] %}
+      <p class="muted">{{ basis }}</p>
+    {% endif %}
     <p dir="auto">{% for part in result.summary_parts %}
-      {{ part.text }} {% for n in part.refs %}<a href="#source-{{ n }}" aria-label="Source {{ n }}">[{{ n }}]</a> {% endfor %}
+      {{ part.text }}
+      {% for n in part.refs %}
+        {% set publisher = result.sources[n - 1].publisher|default('', true)|trim %}
+        {% if publisher|lower in ['unknown', 'unknown source', 'publisher unavailable', 'gemini', 'google gemini', 'tavily', 'google news', 'news.google.com'] %}
+          {% set publisher = '' %}
+        {% endif %}
+        <a href="#source-{{ n }}" aria-label="Source {{ n }} {{ publisher }}">{% if publisher %}<bdi>{{ publisher }}</bdi> {% endif %}[{{ n }}]</a>
+      {% endfor %}
     {% endfor %}</p>
     <hr>
     <h2>Verification</h2>
     {% if not result.sources %}<h3>NO MATCH FOUND</h3>{% else %}<p class="meta">{{ result.status }} · Related coverage</p>{% endif %}
-    {% for notice in result.notices %}<p class="muted">{{ notice }}</p>{% endfor %}
     {% set n = result.claims|length %}
     {% if n %}
     <div class="assessment">
@@ -39,7 +51,7 @@
         <text x="60" y="59" font-size="22">{{ result.supported }}/{{ n }}</text>
         <text x="60" y="74" font-size="11">supported</text>
       </svg>
-      <p>Select a segment to see the claim. Each segment represents one statement. Support means a readable passage agrees with the wording. Unresolved means evidence was insufficient.</p>
+      <p>Select a segment to see the claim.</p>
     </div>
     <ol>{% for c in result.claims %}
       <li id="claim-{{ loop.index }}" class="{{ c.label }}" tabindex="-1">
@@ -48,7 +60,6 @@
       </li>
     {% endfor %}</ol>
     {% endif %}
-    <p class="muted">Strict wording checks can miss paraphrases and context. Related headlines and repeated reports cannot establish accuracy.</p>
   </section>
   <section class="findings" aria-labelledby="reports">
     <h2 id="reports">Sources ({{ result.sources|length }})</h2>
@@ -56,7 +67,7 @@
     <article class="result" id="source-{{ loop.index }}" tabindex="-1">
       <p class="meta">[{{ loop.index }}] {{ item.publisher }} · {{ item.date|news_date or 'Date unavailable' }}</p>
       <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
-      <p>{{ item.reason }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
+      <p>{{ item.reason|replace('Tavily page text', 'Page text') }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
       {% if item.summary_quotes %}<details><summary>Passages used in the summary</summary>
         {% for line in item.summary_quotes %}<blockquote dir="auto">{{ line }}</blockquote>{% endfor %}
       </details>{% endif %}

@@ -68,7 +68,9 @@ Choose status answer, conflict (explain and cite both sides), clarify (ambiguous
 event), or insufficient (missing evidence). For the last two use no sentences.
 Keep simple answers brief. Expand detailed stories only as evidence permits.
 Never pad. Use 1 to {MAX_WORDS} words total, each sentence with
-supporting passage ids. No invented details or links."""
+supporting passage ids. Prefer primary sources. Cite the passage that explicitly names the person or fact, never a heading alone. Answer only the fact asked.
+Omit incidental rankings and superlatives. Historical records need an explicit
+time qualifier. Never present an old record as current. No invented details or links."""
 
 
 DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
@@ -142,8 +144,14 @@ GENERIC = set("date release released launch premiere schedule scheduled happen h
 
 
 def relevance(value, subject, title, row, tokens):
+    if QUESTION.search(value):
+        if row.rstrip().endswith(("?", "？")) or (re.match(r"^(who|where|when|why|how|which)\b", value, re.I) and not set(tokens).difference(subject)):
+            return None
     hits = overlap(subject, tokens)
     score = 5 * len(hits) / max(1, len(subject))
+    if re.search(r"\b(wrote|author|written|composed|directed|created|invented)\b|লেখক|লিখেছেন", value, re.I):
+        if re.search(r"\b(by|wrote|author|written|composed|directed|created|invented)\b|লেখক|লিখেছেন", row, re.I):
+            score += 7
     if DATE_QUERY.search(value):
         if RELEASE.search(value) and not EXTRA.search(value) and EXTRA.search(title + " " + row):
             return None
@@ -215,7 +223,7 @@ def excerpts(value, sources, bodies):
             if ident in seen:
                 continue
             seen.add(ident)
-            group.append(dict(rank=weight, number=number, title=source["title"][:150],
+            group.append(dict(publisher=source.get("publisher", "")[:70], rank=weight, number=number, title=source["title"][:150],
                               kind=source.get("reason", ""), published=source["date"], position=-pos, text=row))
             if len(group) == 4:
                 break
@@ -257,7 +265,7 @@ def compact(data):
         if ident in seen or len(line) > budget:
             continue
         seen.add(ident)
-        selected.append(dict(id=row["id"], text=line, published=row.get("published", "")[:30],
+        selected.append(dict(publisher=row.get("publisher", ""), id=row["id"], text=line, published=row.get("published", "")[:30],
                              title=row.get("title", "")[:65]))
         budget -= len(line) + 80
         if len(selected) == 16:
@@ -354,6 +362,9 @@ def validate(items, records):
         # Reject new Latin-script full names; require a lexical anchor
         # for longer same-script answers. Translation remains less certain.
         support = " ".join(r["text"] for r in refs)
+        if (re.search(r"\b(?:\w+est ever|of all time|to date|still holds the record)\b", text, re.I)
+                and not re.search(r"\b(?:at the time|as of \d{4}|then-record)\b", text, re.I)):
+            raise Rejected("record claim needs a time qualifier")
         anchors = set(terms(support))
         for name in re.findall(r"\b[A-Z][a-z]+(?: [A-Z][a-z]+)+\b", text):
             if set(terms(name)) - anchors - {"yes", "no", "according"}:
