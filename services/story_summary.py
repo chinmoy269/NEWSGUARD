@@ -1,4 +1,4 @@
-"""Build a short local digest from readable reports, independently of claim scoring."""
+"""Build a cited digest from readable reports, independently of claim scoring."""
 import json
 import os
 import time
@@ -249,7 +249,7 @@ ANSWER = schema(status=dict(type="string", enum=["answer", "insufficient", "clar
 
 def compact(data):
     selected = []
-    budget = 1400
+    budget = 4200
     seen = set()
     for row in data["passages"]:
         line = row["text"]
@@ -260,26 +260,40 @@ def compact(data):
         selected.append(dict(id=row["id"], text=line, published=row.get("published", "")[:30],
                              title=row.get("title", "")[:65]))
         budget -= len(line) + 80
-        if len(selected) == 5:
+        if len(selected) == 16:
             break
     return dict(question=data["question"], passages=selected)
 
 
+class ProviderError(Exception):
+    pass
+
+
 def chat(system, data):
-    data = compact(data)
-    payload = dict(model="qwen3:4b", stream=False, keep_alive="15m", think=False, format=ANSWER,
-                   options=dict(temperature=0, num_ctx=4096, num_predict=2048),
-                   messages=[dict(role="system", content=system),
-                             dict(role="user", content=json.dumps(
-                                 data, ensure_ascii=False, separators=(",", ":")))])
-    # No remote endpoint, environment proxy or redirects.
-    with requests.Session() as session:
-        session.trust_env = False
-        response = session.post("http://127.0.0.1:11434/api/chat", json=payload,
-                                allow_redirects=False, timeout=(2, 120))
-        if response.status_code != 200:
-            raise ValueError()
-        return json.loads(response.json()["message"]["content"])
+    key = os.getenv("NEWSGUARD_GEMINI_KEY", "").strip()
+    if not key:
+        raise ProviderError("Gemini is off. Add NEWSGUARD_GEMINI_KEY to .env and restart Flask.")
+    payload = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": [{"text": json.dumps(compact(data), ensure_ascii=False)}]}],
+        "generationConfig": {"responseMimeType": "application/json",
+                             "responseJsonSchema": ANSWER, "maxOutputTokens": 4096},
+    }
+    response = requests.post(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        headers={"x-goog-api-key": key}, json=payload, timeout=(4, 45), allow_redirects=False)
+    code = response.status_code
+    if code == 429:
+        raise ProviderError("Gemini quota or rate limit reached. Try again later.")
+    if code in (400, 401, 403, 404):
+        raise ProviderError(f"Gemini declined the request ({code}). Check the key and model access.")
+    if code != 200:
+        raise ProviderError(f"Gemini unavailable (HTTP {code}).")
+    candidates = response.json().get("candidates")
+    if not candidates or candidates[0].get("finishReason") != "STOP":
+        raise ProviderError("Gemini did not return a complete answer.")
+    parts = candidates[0]["content"]["parts"]
+    return json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
 
 
 @lru_cache(maxsize=32)
@@ -422,8 +436,10 @@ def summarize(value, has_claims, sources, bodies):
             HEDGE.search(r["text"] + " " + r["title"]) for r in records) and not HEDGE.search(value):
         note = "These passages discuss possibilities or opinions. They cannot confirm the premise. "
     conflict = incompatible(records, value)
-    if records and not conflict and not note and not problem and os.getenv("NEWSGUARD_LOCAL_AI") == "1":
+    if records and not conflict and not note and not problem:
         try:
+            if not os.getenv("NEWSGUARD_GEMINI_KEY", "").strip():
+                raise ProviderError("Gemini is off. Add NEWSGUARD_GEMINI_KEY to .env and restart Flask.")
             prompt = value if len(value)<=800 else digest(list(lines(value)) or [value], set(terms(value)), 0)[:800]
             chunks = validate(generate(prompt, records), records)
             scope = " ".join(r["text"] for _, refs in chunks for r in refs)
@@ -444,13 +460,15 @@ def summarize(value, has_claims, sources, bodies):
                 note = "The passages do not establish a direct answer. "
         except Rejected as exc:
             rejected = True
-            note = f"Local answer failed validation ({exc}). "
+            note = f"Gemini answer failed validation ({exc}). "
+        except ProviderError as exc:
+            note = str(exc) + " "
         except requests.Timeout:
-            note = "Ollama timed out. "
+            note = "Gemini timed out. "
         except requests.ConnectionError:
-            note = "Could not connect to Ollama. Check that it is running. "
-        except (requests.RequestException, KeyError, TypeError, ValueError, IndexError):
-            note = "Ollama returned an error or an unreadable response. "
+            note = "Could not connect to Gemini. Check your internet connection. "
+        except (requests.RequestException, KeyError, TypeError, ValueError, IndexError, AttributeError, RecursionError):
+            note = "Gemini returned an error or an unreadable response. "
     if problem:
         basis = "Clarification needed"
         chunks = [(problem, [])]
@@ -460,7 +478,7 @@ def summarize(value, has_claims, sources, bodies):
         if sum(len(r["text"].split()) for r in conflict) <= MAX_WORDS - len(chunks[0][0].split()):
             chunks.extend((r["text"], [r]) for r in conflict)
     elif chunks:
-        basis = "Local model answer · Check the cited passages"
+        basis = "Gemini answer · Check the cited passages"
     elif question and records and note.startswith("The passages"):
         basis = note + "Related passages · Direct answer unconfirmed"
         chunks = [(r["text"], [r]) for r in records[:2]]

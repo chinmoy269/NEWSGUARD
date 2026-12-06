@@ -5,7 +5,7 @@ from services.detector_service import check_news, paragraphs
 
 
 class ReaderTests(unittest.TestCase):
-    @patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "0", "NEWSGUARD_RSS": "", "TAVILY_API_KEY": ""})
+    @patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": "", "NEWSGUARD_RSS": "", "TAVILY_API_KEY": ""})
     @patch("services.news_api.GNEWS_API_KEY", "sample")
     @patch("services.discovery.gnews", return_value=[])
     @patch("services.detector_service.search_google_news_rss", return_value=[])

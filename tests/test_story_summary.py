@@ -5,7 +5,7 @@ from app import app
 from services.story_summary import summarize
 
 
-@patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "0"})
+@patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": ""})
 class SummaryTests(unittest.TestCase):
     def test_article_digest(self):
         story = ("Kolkata Metro will run extra trains on Sunday. "
@@ -46,7 +46,7 @@ class SummaryTests(unittest.TestCase):
         sources = [dict(title="Metro delay", date=""), dict(title="Metro repair", date="")]
         bodies = [["Metro trains stopped because a cable failed."], ["Metro crews replaced the cable."]]
         question = "Why did Metro trains stop and what happened next?"
-        with patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI": "1"}):
+        with patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": "test-key"}):
             model.return_value = [dict(text="A cable failed and crews replaced it.", ids=[1,2])]
             result = summarize(question, False, sources, bodies)
             self.assertEqual(model.call_args.args[0], question)

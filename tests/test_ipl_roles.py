@@ -26,7 +26,7 @@ class RoleTests(TestCase):
         fetch.return_value = BeautifulSoup("<title>Other Team</title>", "html.parser")
         self.assertIsNone(current_captain(data["query"]))
 
-    @patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI":"1"})
+    @patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": "test-key"})
     @patch("services.story_summary.generate")
     def test_previews_and_diagnostics(self, model):
         sources = [dict(reason="Feed description only", title="KKR captain", date="")]

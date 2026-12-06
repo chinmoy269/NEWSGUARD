@@ -18,7 +18,7 @@ def result(text=None, title="River bridge repairs"):
                 content="THIS SNIPPET MUST NEVER BECOME EVIDENCE", score=1)
 
 
-@patch.dict("os.environ", {"TAVILY_API_KEY": "fake-test-key", "NEWSGUARD_LOCAL_AI": "0",
+@patch.dict("os.environ", {"TAVILY_API_KEY": "fake-test-key", "NEWSGUARD_GEMINI_KEY": "",
                            "NEWSGUARD_RSS": ""})
 class TavilyTests(unittest.TestCase):
     def setUp(self):
@@ -127,14 +127,14 @@ class TavilyTests(unittest.TestCase):
 
     @patch("services.tavily_search.request")
     @patch("services.story_summary.generate")
-    @patch.dict("os.environ", {"NEWSGUARD_LOCAL_AI":"1"})
+    @patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": "test-key"})
     def test_multisource_model_and_homepage_isolation(self, model, request):
         rows = [result("River bridge repairs start Monday."),
                 dict(result("River bridge repairs will take a week."), url="https://daily.example/repairs")]
         request.side_effect = [usage(), dict(results=rows)]
         model.return_value = [dict(text="River bridge repairs start Monday and will take a week.", ids=[1,2])]
         r = self.client.post("/api/detect", json=dict(query="When do River bridge repairs start?")).json
-        self.assertIn("Local model", r["summary_basis"])
+        self.assertIn("Gemini", r["summary_basis"])
         self.assertEqual(r["summary_sources"], [1,2])
         self.assertEqual(request.call_args.args[2]["query"], "When do River bridge repairs start?")
         with patch("services.news_api.search_google_news_rss", return_value=[]), patch("services.news_api.GNEWS_API_KEY","test"):
