@@ -24,7 +24,14 @@
       <p class="muted">{{ basis }}</p>
     {% endif %}
     <p dir="auto">{% for part in result.summary_parts %}
-      {{ part.text }} {% for n in part.refs %}<a href="#source-{{ n }}" aria-label="Source {{ n }}">[{{ n }}]</a> {% endfor %}
+      {{ part.text }}
+      {% for n in part.refs %}
+        {% set publisher = result.sources[n - 1].publisher|default('', true)|trim %}
+        {% if publisher|lower in ['unknown', 'unknown source', 'publisher unavailable', 'gemini', 'google gemini', 'tavily', 'google news', 'news.google.com'] %}
+          {% set publisher = '' %}
+        {% endif %}
+        <a href="#source-{{ n }}" aria-label="Source {{ n }} {{ publisher }}">{% if publisher %}<bdi>{{ publisher }}</bdi> {% endif %}[{{ n }}]</a>
+      {% endfor %}
     {% endfor %}</p>
     <hr>
     <h2>Verification</h2>

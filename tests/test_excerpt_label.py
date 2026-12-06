@@ -22,3 +22,18 @@ class LabelTests(unittest.TestCase):
         self.assertNotIn("failed validation", html)
         self.assertNotIn("explicit attribution", html)
         self.assertIn("explicit attribution", client.post("/api/detect", json=data).json["summary_basis"])
+
+    @patch("app.check_news")
+    def test_publishers_follow_citations(self, check):
+        sources = [dict(title="Report", publisher=name, url="https://example.org",
+                        date="", reason="", group=i)
+                   for i, name in enumerate(["Daily & News", None, "Uncited", "Gemini"], 1)]
+        check.return_value = dict(summary_basis="Gemini answer", sources=sources, claims=[],
+                                  summary_parts=[dict(text="The library reopened.", refs=[1,2,4])])
+        from bs4 import BeautifulSoup
+        html = app.test_client().post("/detect", data={"query":"library"}).data
+        box = BeautifulSoup(html, "html.parser").select_one('[aria-labelledby="summary"]')
+        self.assertEqual(box.select_one('a[href="#source-1"]').get_text(strip=True), "Daily & News[1]")
+        self.assertEqual(box.select_one('a[href="#source-2"]').get_text(strip=True), "[2]")
+        self.assertNotIn("Gemini", box.get_text())
+        self.assertNotIn("Uncited", box.get_text())
