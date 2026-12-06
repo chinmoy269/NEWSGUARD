@@ -120,7 +120,8 @@ jobs:
                   page.locator("#query").fill("When did the library reopen?")
                   page.get_by_role("button", name="Search sources").click()
                   box = page.locator('[aria-labelledby="summary"]')
-                  assert "Sample Daily" in box.locator('a[href="#source-1"]').inner_text()
+                  assert "Sample Daily" not in box.inner_text()
+                  assert box.locator('a[href="#source-1"]').inner_text() == "[1]"
                   assert "Monday" in box.inner_text() and "MATCH FOUND" in box.inner_text()
                   assert all(word not in box.inner_text() for word in ("Gemini", "Tavily", "Strict wording"))
                   for width in (390, 1280):
