@@ -68,7 +68,7 @@ Choose status answer, conflict (explain and cite both sides), clarify (ambiguous
 event), or insufficient (missing evidence). For the last two use no sentences.
 Keep simple answers brief. Expand detailed stories only as evidence permits.
 Never pad. Use 1 to {MAX_WORDS} words total, each sentence with
-supporting passage ids. Prefer primary sources. Answer only the fact asked.
+supporting passage ids. Prefer primary sources. Cite the passage that explicitly names the person or fact, never a heading alone. Answer only the fact asked.
 Omit incidental rankings and superlatives. Historical records need an explicit
 time qualifier. Never present an old record as current. No invented details or links."""
 
@@ -144,8 +144,14 @@ GENERIC = set("date release released launch premiere schedule scheduled happen h
 
 
 def relevance(value, subject, title, row, tokens):
+    if QUESTION.search(value):
+        if row.rstrip().endswith(("?", "？")) or (re.match(r"^(who|where|when|why|how|which)\b", value, re.I) and not set(tokens).difference(subject)):
+            return None
     hits = overlap(subject, tokens)
     score = 5 * len(hits) / max(1, len(subject))
+    if re.search(r"\b(wrote|author|written|composed|directed|created|invented)\b|লেখক|লিখেছেন", value, re.I):
+        if re.search(r"\b(by|wrote|author|written|composed|directed|created|invented)\b|লেখক|লিখেছেন", row, re.I):
+            score += 7
     if DATE_QUERY.search(value):
         if RELEASE.search(value) and not EXTRA.search(value) and EXTRA.search(title + " " + row):
             return None

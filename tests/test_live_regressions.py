@@ -14,3 +14,12 @@ class LiveRegressions(unittest.TestCase):
         for host in ["facebook.com", "www.facebook.com", "m.facebook.com.", "instagram.com"]:
             self.assertIsNone(normalize(dict(title="Date announcement", url="https://" + host)))
         self.assertIsNotNone(normalize(dict(title="Announcement", url="https://example.org")))
+
+    def test_authorship_over_heading(self):
+        from services.story_summary import excerpts
+        rows = excerpts("Who wrote Songs of Winter?",
+                        [dict(title="Songs of Winter", date="")],
+                        [["Who wrote Songs of Winter?", "Songs of Winter",
+                          "Songs of Winter was written by Mira Das."]])
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Mira Das", rows[0]["text"])
