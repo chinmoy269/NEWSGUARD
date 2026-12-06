@@ -16,9 +16,14 @@
   <link rel="stylesheet" href="/static/css/findings.css">
   <section class="findings" aria-labelledby="summary">
     <h2 id="summary">News summary</h2>
-    {% set label, parts = result|public_summary %}
-    {% if label %}<p class="muted">{{ label }}</p>{% endif %}
-    <p dir="auto">{% for part in parts %}
+    {% set basis = result.summary_basis %}
+    {% if result.summary_rejected or 'excerpts' in basis or 'Related passages' in basis %}
+      <p class="muted">Source excerpts · No generated answer</p>
+    {% elif basis.startswith('Insufficient evidence') %}<p class="muted">Insufficient evidence</p>
+    {% elif basis in ['Headline only', 'Different accounts', 'Clarification needed', 'Submitted story · Unverified'] %}
+      <p class="muted">{{ basis }}</p>
+    {% endif %}
+    <p dir="auto">{% for part in result.summary_parts %}
       {{ part.text }} {% for n in part.refs %}<a href="#source-{{ n }}" aria-label="Source {{ n }}">[{{ n }}]</a> {% endfor %}
     {% endfor %}</p>
     <hr>
@@ -51,14 +56,11 @@
   </section>
   <section class="findings" aria-labelledby="reports">
     <h2 id="reports">Sources ({{ result.sources|length }})</h2>
-    {% if result.notices %}<details><summary>Search details</summary>
-      {% for notice in result.notices %}<p>{{ notice }}</p>{% endfor %}
-    </details>{% endif %}
     {% for item in result.sources %}
     <article class="result" id="source-{{ loop.index }}" tabindex="-1">
       <p class="meta">[{{ loop.index }}] {{ item.publisher }} · {{ item.date|news_date or 'Date unavailable' }}</p>
       <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
-      <p>{{ item.reason }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
+      <p>{{ item.reason|replace('Tavily page text', 'Page text') }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
       {% if item.summary_quotes %}<details><summary>Passages used in the summary</summary>
         {% for line in item.summary_quotes %}<blockquote dir="auto">{{ line }}</blockquote>{% endfor %}
       </details>{% endif %}

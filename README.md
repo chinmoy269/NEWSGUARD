@@ -82,5 +82,3 @@ Up to 16 ranked passages are sent per generation.
 The 500-word ceiling applies to the combined summary, excluding citation labels. Simple answers stay short. Longer drafts can hit the model token or timeout limit before reaching 500 words.
 
 Checker ranking allows common plural and joined-word variants, prioritizes dates and explanations, and separates some related events such as trailer premieres. Explicit release or launch date queries can use the second basic Tavily search for official announcements. Search terms do not establish source authority. These heuristics may miss alternative wording and regional dates. When the model abstains, cited passages remain labelled unconfirmed.
-
-The website keeps provider notices under Sources → Search details. Summary citations remain numbered. Publisher context and detailed diagnostics remain available to the backend. Recognized attribution that cannot be safely hidden is linked under Sources.

@@ -68,7 +68,7 @@ Choose status answer, conflict (explain and cite both sides), clarify (ambiguous
 event), or insufficient (missing evidence). For the last two use no sentences.
 Keep simple answers brief. Expand detailed stories only as evidence permits.
 Never pad. Use 1 to {MAX_WORDS} words total, each sentence with
-supporting passage ids. Prefer primary sources. Keep publisher names, provider names and source credits out of answer text. Use passage ids for citations. Preserve who made a claim and any uncertainty. Cite the passage that explicitly names the person or fact, never a heading alone. Answer only the fact asked.
+supporting passage ids. Prefer primary sources. Cite the passage that explicitly names the person or fact, never a heading alone. Answer only the fact asked.
 Omit incidental rankings and superlatives. Historical records need an explicit
 time qualifier. Never present an old record as current. No invented details or links."""
 

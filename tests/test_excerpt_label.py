@@ -22,14 +22,3 @@ class LabelTests(unittest.TestCase):
         self.assertNotIn("failed validation", html)
         self.assertNotIn("explicit attribution", html)
         self.assertIn("explicit attribution", client.post("/api/detect", json=data).json["summary_basis"])
-
-    def test_publisher_context_stays_private_in_summary(self):
-        from app import public_summary
-        part = dict(text="According to Example Daily, the library reopened.", refs=[1])
-        result = dict(summary_parts=[part], summary_basis="Gemini answer",
-                      sources=[dict(url="https://example.org", publisher="Example Daily")])
-        label, parts = public_summary(result)
-        self.assertFalse(label)
-        self.assertIn("library reopened", parts[0]["text"])
-        self.assertNotIn("Example Daily", parts[0]["text"])
-        self.assertIn("Example Daily", part["text"])

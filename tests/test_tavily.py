@@ -63,7 +63,8 @@ class TavilyTests(unittest.TestCase):
         self.assertIn("repairs", r["summary"])
         page = self.client.post("/detect", data=data).data
         self.assertIn(b"#source-1", page)
-        self.assertIn(b"Tavily page text", page)
+        self.assertIn(b"Page text", page)
+        self.assertNotIn(b"Tavily", page)
         self.assertNotIn(b"fake-test-key", page)
         self.assertEqual(request.call_count, 2)
         self.gnews.assert_not_called()
