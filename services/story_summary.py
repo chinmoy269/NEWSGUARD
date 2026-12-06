@@ -363,6 +363,7 @@ def summarize(value, has_claims, sources, bodies):
     records = excerpts(value, sources, bodies)
     question = bool(QUESTION.search(value))
     chunks = []
+    rejected = False
     note = ""
     problem = scope_issue(value, records)
     if records:
@@ -396,6 +397,7 @@ def summarize(value, has_claims, sources, bodies):
             else:
                 note = "The passages do not establish a direct answer. "
         except Rejected as exc:
+            rejected = True
             note = f"Local answer failed validation ({exc}). "
         except requests.Timeout:
             note = "Ollama timed out. "
@@ -449,6 +451,6 @@ def summarize(value, has_claims, sources, bodies):
     numbers = sorted({n for part in parts for n in part["refs"]})
     if any(sources[n-1].get("reason", "").startswith("Feed description") for n in numbers):
         basis += " · Includes feed previews"
-    return dict(summary=" ".join(p["text"] for p in parts), summary_basis=basis,
+    return dict(summary=" ".join(p["text"] for p in parts), summary_basis=basis, summary_rejected=rejected,
                 summary_parts=parts, summary_sources=numbers,
                 summary_source=numbers[0] if numbers else None)
