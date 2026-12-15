@@ -231,5 +231,3 @@ Model tests simulate responses. Passing CI does not establish live accuracy or a
 | Wrong season or event | Include the city, year, edition and exact event. Inspect the cited passages. |
 | OCR failure | Crop the image, check its format and dimensions, or enter text manually. |
 | Missing Python module | Use the same virtual environment for installation and startup. |
-
-For project defence, see the [interview guide](docs/interview.md) for questions, sample answers, design trade-offs and practice tasks.
