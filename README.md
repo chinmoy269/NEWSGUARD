@@ -1,23 +1,104 @@
 # NewsGuard
 
-A local Flask news reader with category feeds, article previews, passage comparison and English and Bengali screenshot OCR.
+NewsGuard is a local Flask application for reading Indian news and checking what published reports say about a question or claim. Users can inspect the passages behind a summary and open the original articles.
 
-## Run locally on Windows
+**How to read a result**  
+A search match means the checker found related coverage. The claim indicator counts statements supported by the comparison rules. A generated answer has its own evidence checks. None of these measures is a probability that a story is true.
 
-Use Python 3.12 or later. From the repository folder in PowerShell, run:
+[Setup](#setup) · [Workflow](#workflow) · [Results](#understanding-results) · [API](#routes-and-api) · [Troubleshooting](#troubleshooting) · [Interview questions and answers](docs/interview.md)
+
+## Technology and architecture
+
+| Layer | Technology | Responsibility |
+| --- | --- | --- |
+| Browser | HTML, CSS, JavaScript, Tesseract.js 6.0.1 | Display stories, extract editable English and Bengali text from screenshots |
+| Web application | Python 3.12, Flask, Jinja | Serve pages, accept form submissions and return JSON |
+| HTTP and parsing | Requests, urllib3, Beautiful Soup, ElementTree | Call providers, read public HTML and parse RSS XML |
+| Discovery | GNews, Google News RSS, Tavily, optional publisher RSS | Retrieve candidate stories for the appropriate workflow |
+| Evidence | Python regular expressions and text normalization | Compare statements with directly read passages |
+| Writing | Optional Gemini 3.5 Flash-Lite via REST | Compose an answer from selected passages |
+| Runtime | python-dotenv, in-memory caches, ThreadPoolExecutor | Load configuration, reuse results and overlap network calls |
+| Testing | unittest, GitHub Actions, Playwright, Chromium | Exercise services, routes and browser behaviour |
+
+The active checker has no database, user login, model training step, vector store or local Ollama requirement. The older training scripts, saved classifier in `ml/` and root-level `gemini_verifier.py` are outside the current request path. See [runtime dependencies](requirements.txt).
+
+## Setup
+
+### Windows PowerShell
+
+Install Git and Python 3.12 or later. For a fresh checkout run
+
+```powershell
+git clone https://github.com/chinmoy269/NEWSGUARD.git
+Set-Location NEWSGUARD
+```
+
+If you already have a checkout, open its project folder and skip cloning.
 
 ```powershell
 python -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Create a local `.env` with `GNEWS_API_KEY=your_key` for the feed and news search. Keep the key out of Git. Check sources works without this key.
+Create a plain text file named `.env` beside `app.py`. Fill in only the settings you need. Empty values below are placeholders.
+
+```dotenv
+GNEWS_API_KEY=
+TAVILY_API_KEY=
+NEWSGUARD_GEMINI_KEY=
+NEWSGUARD_RSS=
+```
+
+| Setting | Where to get it | Behaviour without it |
+| --- | --- | --- |
+| GNEWS_API_KEY | [GNews](https://gnews.io/) | Category feeds may be empty. RSS search and Check sources remain available. |
+| TAVILY_API_KEY | [Tavily](https://app.tavily.com/home) | The checker can fall back to Google News RSS with limited article text. |
+| NEWSGUARD_GEMINI_KEY | [Google AI Studio](https://aistudio.google.com/apikey) | The normal summary path uses excerpts or an evidence warning. |
+| NEWSGUARD_RSS | Optional publisher feed URLs | No custom feeds are queried. |
+
+Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTPS RSS 2.0 feed URLs you have permission to use. Only recent feed items are searched. No publisher feeds are enabled by default. These feeds supplement Tavily and homepage searches. No paid model or search subscription is required.
+
+### Start the application
 
 ```powershell
 .\venv\Scripts\python.exe app.py
 ```
 
 Open [NewsGuard](http://127.0.0.1:5000). The app runs locally and needs internet access for external news and OCR resources.
+
+Restart Flask after editing settings. Press Ctrl+C to stop it. On macOS or Linux, use `python3 -m venv venv` and replace the Windows Python path with `./venv/bin/python`.
+
+### Tavily setup for Check Sources
+
+Sign up for a free Researcher account at [Tavily](https://app.tavily.com/home). Leave pay-as-you-go off and do not add payment details. Copy a private API key into the local `.env` beside `app.py` as `TAVILY_API_KEY=your_key`. Keep `GNEWS_API_KEY` for the homepage. Restart Flask. Never commit or share keys.
+
+For a live smoke check run `.\venv\Scripts\python.exe -m services.tavily_check`. A successful basic search uses one credit. The command reports provider diagnostics without printing the key.
+
+Create a free-tier key in [Google AI Studio](https://aistudio.google.com/apikey) with billing disabled. Add NEWSGUARD_GEMINI_KEY=your_key to the local .env and restart Flask. This dedicated setting opts into sending questions and excerpts to Google. Free quotas apply. NewsGuard cannot verify Google billing status. Never use a billed project if you require zero cost. Gemini 3.5 Flash-Lite is the sole generator. No paid fallback or Google Search grounding is enabled. Missing keys and provider failures show labelled excerpts.
+
+## Workflow
+
+```mermaid
+flowchart TD
+    A[Browser] --> B[Browse or search]
+    B --> C[Feed results]
+    C --> D[Article preview]
+    A --> E[Check sources]
+    E --> F[Validate input and extract text]
+    F --> G{Official role lookup succeeds?}
+    G -->|Yes| H[Cited listing answer]
+    G -->|No| I[Discover and rank reports]
+    I --> J[Read publisher pages]
+    J --> K[Compare individual claims]
+    J --> L[Select summary passages]
+    L --> M{Usable generated answer?}
+    M -->|Yes| N[Summary with numbered references]
+    M -->|No| O[Excerpts or evidence warning]
+    K --> P[Result page or JSON]
+    N --> P
+    O --> P
+    H --> P
+```
 
 ## Browse and read
 
@@ -29,37 +110,101 @@ Open [NewsGuard](http://127.0.0.1:5000). The app runs locally and needs internet
 
 Select Check sources at the top right of the navigation bar. Enter a headline, keywords, a question, article text or a public article URL. Alternatively, upload a screenshot and review the extracted text before submitting. Tesseract.js reads English and Bengali in the browser.
 
+The browser accepts PNG, JPEG and WebP images up to 8 MiB and 16 million pixels. The OCR worker runs in the browser. Correct names, dates and punctuation before submitting the extracted text. The checker receives the submitted text.
+
 NewsGuard scans the submission for statement-like sentences using English and Bengali verb rules. It samples up to six across long inputs and reports omissions. Keywords and questions can retrieve links without a chart. URL input uses the heading and readable article paragraphs (20,000 characters maximum).
 
-### Tavily setup for Check Sources
+### Discovery and ranking
 
-Sign up for a free Researcher account at [Tavily](https://app.tavily.com/home). Leave pay-as-you-go off and do not add payment details. Copy a private API key into the local `.env` beside `app.py` as `TAVILY_API_KEY=your_key`. Keep `GNEWS_API_KEY` for the homepage. Restart Flask. Never commit or share keys.
-
-Run `python -m services.tavily_check` with the virtual environment active for a private live smoke check (one basic search credit). It reports counts and provider diagnostics without printing credentials. Then try an English or Bengali question in Check Sources. A Tavily notice indicates the provider returned links. The summary label and numbered passages show whether there was enough evidence to answer. Simple current IPL captain questions may use the league listing directly without a search.
+For simple English present-tense IPL captain questions without a season, NewsGuard first tries the official team listing. A readable captain field yields a cited answer without a model call. Other searches follow the usual workflow. A listing may lag an announcement and does not establish a future appointment.
 
 Both checker routes use Tavily instead of GNews. A lookup sends at most two basic general-web queries, prioritizing distinct statements or regional name variants. Each query costs one credit and requests up to eight pages with extracted text. Successful responses are reused within ten-minute windows. The server checks Tavily account usage before each uncached search and stops for unknown plans, missing budget data, reported pay-as-you-go allowances or exhausted credits. Keep billing disabled at the provider. A usage check cannot reserve credits against other apps sharing the account.
 
-Tavily scores, snippets and generated answers are excluded from verification. Extracted page text can inform the summary, with numbered sources. Only directly read publisher passages count toward the claim indicator. Extracted text can omit context or contain unrelated material. If Tavily is missing, unavailable or returns no usable links, a notice identifies the Google News RSS fallback, which often yields only headlines. No GNews calls are made by the checker. Homepage search is unchanged.
+Checker ranking allows common plural and joined-word variants, prioritizes dates and explanations, and separates some related events such as trailer premieres. Explicit release or launch date queries can use the second basic Tavily search for official announcements. Search terms do not establish source authority. These heuristics may miss alternative wording and regional dates. When the model abstains, cited passages remain labelled unconfirmed.
 
-Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTPS RSS 2.0 feed URLs you have permission to use. Only recent feed items are searched. No publisher feeds are enabled by default. These feeds supplement Tavily and homepage searches. No paid model or search subscription is required.
 
 The checker lists up to 40 links, removes repeated URLs, flags identical headlines and can attempt eight direct (up to sixteen when fewer than three yield relevant passages) publisher article pages (100 paragraphs each). Google News wrapper links and links on the submitted hostname are headline only. Without direct links, claims may all remain unresolved.
 
-MATCH FOUND and NO MATCH FOUND describe related coverage. The separate claim labels are Supported (matching passage), Contradicted (limited explicit denial rules), Mixed (both), and Unresolved (insufficient evidence). News summary pools up to four relevant sentences per readable report. Numbered links lead to the exact passages. With Gemini generation enabled, the model answers the submitted question or summarizes the news in up to 500 words. Without it, NewsGuard shows labelled excerpts or an evidence warning. An unverified submitted story can be summarized separately when no reports are readable. The ring counts claims. Numbered references link to expandable passages. Claim scoring stays rule-based and independent of the optional Gemini model.
+When a direct page cannot be read, feed descriptions may appear as labelled excerpts. They never count toward claim support. For 2026 Bigg Boss Bangla host searches a curated JioStar announcement link is also tried. Its text must be retrieved at runtime.
+
+### Which evidence counts?
+
+Tavily scores, snippets and generated answers are excluded from verification. Extracted page text can inform the summary, with numbered sources. Only directly read publisher passages count toward the claim indicator. Extracted text can omit context or contain unrelated material. If Tavily is missing, unavailable or returns no usable links, the checker can use Google News RSS, which often yields only headlines. No GNews calls are made by the checker. Homepage search is unchanged.
+
+| Evidence | May inform generated answers | Counts towards claim labels |
+| --- | --- | --- |
+| Relevant passage read directly from a publisher | Yes | Yes, when a comparison rule matches |
+| Extracted Tavily page text | Yes | No |
+| Feed preview | No, may appear as an excerpt | No |
+| Related headline alone | No | No |
+
+The official team listing has a separate direct-answer path. A submitted story may also receive a separate unverified summary when external reports are unreadable.
+
+## Understanding results
+
+| Result | Meaning |
+| --- | --- |
+| MATCH FOUND / NO MATCH FOUND | The ordinary discovery path returned at least one source / no sources. |
+| Supported | A directly read sentence matches the normalized statement under the rules. |
+| Contradicted | A limited denial or opposite wording rule matched. |
+| Mixed | Both supporting and contradicting passages matched. |
+| Unresolved | Neither type of passage matched. |
+
+The ring counts supported claims among the sampled claims. Questions and keywords can return links without a ring. The comparison skips targets longer than 500 characters and certain relative expressions. Caution terms in the headline or neighbouring paragraphs can suppress a match.
 
 Exact wording checks miss paraphrases and translations, and can misread quotations, dates, copied stories and missing context. Search aliases cover selected regional terms only. Results cannot establish truth or publisher independence.
 
-### Gemini answers
+### Worked example
 
-Create a free-tier key in [Google AI Studio](https://aistudio.google.com/apikey) with billing disabled. Add NEWSGUARD_GEMINI_KEY=your_key to the local .env and restart Flask. This dedicated setting opts into sending questions and excerpts to Google. Free quotas apply. NewsGuard cannot verify Google billing status. Never use a billed project if you require zero cost. Gemini 3.5 Flash-Lite is the sole generator. No paid fallback or Google Search grounding is enabled. Missing keys and provider failures show labelled excerpts.
+Suppose a user asks “When does the city book fair open?” Two articles mention the fair, but both give only the ticket price. The checker can show **MATCH FOUND** while the opening date remains unknown. Open the numbered references to see the evidence. A related headline alone cannot supply the date.
 
-The model sees selected passages and up to 800 input characters. NewsGuard rejects responses exceeding 500 whitespace-separated words, invalid passage IDs and unsupported digit strings. These checks cannot guarantee factual agreement, correct dates, or resistance to misleading input. Inspect the cited passages. Model failures fall back to excerpts. Tests simulate model responses.
+If a user instead submits three statements and two are supported, the ring represents two supported statements out of three. The remaining statement may be unresolved, mixed or contradicted. It does not follow that the story has a 67% chance of being true.
+
+### Summary generation and validation
+
+The summary service pools up to four relevant sentences per readable report. It selects up to 16 ranked passages and sends up to 800 characters of the user's input to the model. Publisher metadata can inform generation. Summary citation links display numbers. The separate sources section identifies publishers.
+
+Summary selection filters conflicting explicit years and caps selected passage records at approximately 4,200 characters. Generation checks common English and Bengali day/month pairs, explicit negation, literal opposites and some Latin-script names. Gemini uses a constrained output schema. These heuristic checks can reject valid paraphrases or miss semantic conflicts. Rejected answers fall back to excerpts. Up to 32 successful answers are cached in memory by prompt and evidence in ten-minute windows.
+
+The checker prioritizes different publishers, attempts a second batch when evidence is sparse, and filters common explicit season, date and place mismatches. Some recurring-event questions ask for a date. Literal opposing reports or competing dates in otherwise identical wording are shown together. The Gemini model can indicate missing evidence, ambiguity or conflict. Generation uses a smaller context and a 45-second read timeout. These are limited language rules and can miss context or ask for unnecessary clarification. Neither the model nor the claim count guarantees truth.
+
+The 500-word ceiling applies to the combined summary, excluding citation labels. Simple answers stay short. Longer drafts can hit the model token or timeout limit before reaching 500 words.
+
+The structured response supports an answer, insufficient evidence, clarification or conflict. Validation rejects unknown passage IDs, unsupported digit strings and overlong answers. If generation fails or a draft fails validation, the interface can show **Source excerpts · No generated answer**. This label alone cannot tell you whether a draft arrived. Preview-only questions can show an evidence warning. The claim labels are computed independently.
 
 ## Routes and API
 
 `/` and `/search` display feeds. `/news` displays the article preview. `/detect` opens the checker. Footer links open `/privacy` and `/terms`.
 
+| Method | Path | Use |
+| --- | --- | --- |
+| GET | `/?category=sports` | Read a category. The default is general. |
+| GET | `/search?q=Kolkata` | Search the news feed |
+| GET | `/news` | Open a preview through a story link |
+| GET, POST | `/detect` | Display or submit the browser form |
+| POST | `/api/detect` | Submit JSON to the same checking service |
+| GET | `/privacy`, `/terms` | Read the site policies |
+
 Send JSON to `POST /api/detect`, for example `{"query":"Kolkata Metro timetable"}`. Supply `query`, or `title` and `text` together, or `article_url`, in that order of precedence. Responses include `success`, `status`, `claim`, `query`, `sources`, `claims`, `summary`, `summary_basis`, `summary_source`, `summary_sources`, `summary_parts`, `supported` and `notices`. Invalid input returns HTTP 400 and unavailable lookups return HTTP 503.
+
+With Flask running, try this in a second PowerShell terminal. This can consume provider quota.
+
+```powershell
+$body = @{ query = "When does the Kolkata book fair open in 2026?" } | ConvertTo-Json
+$result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:5000/api/detect' -ContentType 'application/json' -Body $body
+$result | Select-Object success, status, supported, summary
+$result.sources
+```
+
+Send a JSON object with string fields. Blank input, a non-string input field or a query over 20,000 characters fails validation. For example, posting `[]` returns HTTP 400 with `{"success":false,"error":"Send a JSON object."}`. A successful request can still have zero matches.
+
+## Credentials and privacy
+
+- Flask reads local environment settings through python-dotenv. GNews uses the apikey query parameter, Tavily uses an Authorization bearer header and Gemini uses the x-goog-api-key header. Keep keys out of commits, screenshots and logs, including full request URLs.
+- The local routes have no user authentication. Keep the development server on localhost. A public deployment would need access controls, request limits, quota protection and a production server.
+- The article reader limits schemes and ports, rejects embedded credentials and non-public destinations, and connects to a checked IP. It checks redirect destinations again and verifies the original HTTPS hostname.
+- Searches send terms to external providers. Opening articles contacts publishers. OCR downloads external resources. Gemini receives selected text when enabled. Remove sensitive details before submission.
+- Cached results are process-local. Restarting the server clears them. A local restart cannot remove data already sent to providers.
 
 ## Code and checks
 
@@ -67,18 +212,24 @@ Send JSON to `POST /api/detect`, for example `{"query":"Kolkata Metro timetable"
 - `services/news_api.py` handles news providers and caching. `services/article_reader.py` reads public pages. `services/detector_service.py` checks passages. `services/discovery.py` combines and ranks search results.
 - `static/js/detector-ocr.js` extracts editable screenshot text.
 
+- [Discovery](services/discovery.py), [Tavily client](services/tavily_search.py) and [diagnostics](services/tavily_check.py) handle retrieval and provider checks.
+- [IPL roles](services/ipl_roles.py) handles the official listing exception. [Story summary](services/story_summary.py) selects evidence and validates answers.
+- [Checker template](templates/detect.html) renders the results. [Tests](tests/) and [CI workflow](.github/workflows/detector-checks.yml) document expected behaviour.
+
 Run `python -m unittest discover -s tests -v` in the activated environment. The pull-request workflow also checks JavaScript syntax, Chromium navigation, mobile and desktop widths, bilingual OCR and error handling. It records a live RSS lookup and uploads screenshots and a report. Feed tests use sample data.
 
-When a direct page cannot be read, feed descriptions may appear as labelled excerpts. They never count toward claim support. For 2026 Bigg Boss Bangla host searches a curated JioStar announcement link is also tried. Its text must be retrieved at runtime.
+Model tests simulate responses. Passing CI does not establish live accuracy or available provider quota. For a manual check, try a category, a regional search, a screenshot, a dated question and a multi-statement article. Compare the output with each cited passage. Repeat with generation disabled to check the fallback.
 
-Summary selection filters conflicting explicit years and caps selected passage records at approximately 4,200 characters. Generation checks common English and Bengali day/month pairs, explicit negation, literal opposites and some Latin-script names. Gemini uses a constrained output schema. These heuristic checks can reject valid paraphrases or miss semantic conflicts. Rejected answers fall back to excerpts. Up to 32 successful answers are cached in memory by prompt and evidence in ten-minute windows.
+## Troubleshooting
 
-For simple English present-tense IPL captain questions without a season, NewsGuard first tries the official team listing. A readable captain field yields a cited answer without a model call. Other searches follow the usual workflow. A listing may lag an announcement and does not establish a future appointment. All inputs exclude feed previews from generation. Preview-only questions explain the evidence gap and link to the previews. Topic searches can show labelled excerpts. Gemini failures distinguish timeout, connectivity, malformed response and validation errors.
+| Symptom | First check |
+| --- | --- |
+| Empty homepage | Check the GNews key, quota, selected category and network access. |
+| Only headline links | Run the Tavily diagnostic and check publisher accessibility. |
+| Slow response | Separate search, article fetch and generation delays. The 45-second read timeout applies to Gemini alone. |
+| No generated answer | Check the dedicated Gemini setting, quota, passage quality and validation outcome. Never assume a draft was rejected from the label alone. |
+| Wrong season or event | Include the city, year, edition and exact event. Inspect the cited passages. |
+| OCR failure | Crop the image, check its format and dimensions, or enter text manually. |
+| Missing Python module | Use the same virtual environment for installation and startup. |
 
-The checker prioritizes different publishers, attempts a second batch when evidence is sparse, and filters common explicit season, date and place mismatches. Some recurring-event questions ask for a date. Literal opposing reports or competing dates in otherwise identical wording are shown together. The Gemini model can indicate missing evidence, ambiguity or conflict. Generation uses a smaller context and a 45-second read timeout. These are limited language rules and can miss context or ask for unnecessary clarification. Neither the model nor the claim count guarantees truth.
-
-Up to 16 ranked passages are sent per generation.
-
-The 500-word ceiling applies to the combined summary, excluding citation labels. Simple answers stay short. Longer drafts can hit the model token or timeout limit before reaching 500 words.
-
-Checker ranking allows common plural and joined-word variants, prioritizes dates and explanations, and separates some related events such as trailer premieres. Explicit release or launch date queries can use the second basic Tavily search for official announcements. Search terms do not establish source authority. These heuristics may miss alternative wording and regional dates. When the model abstains, cited passages remain labelled unconfirmed.
+For project defence, see the [interview guide](docs/interview.md) for questions, sample answers, design trade-offs and practice tasks.
