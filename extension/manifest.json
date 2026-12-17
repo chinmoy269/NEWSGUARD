@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "NewsGuard selection checker",
+  "version": "1.0.0",
+  "description": "Review selected text in your local NewsGuard checker.",
+  "permissions": ["contextMenus"],
+  "background": {"service_worker": "selection.js"}
+}

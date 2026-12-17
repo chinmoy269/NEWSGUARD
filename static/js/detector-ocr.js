@@ -15,8 +15,9 @@ async function loadOCR() {
     return window.Tesseract;
 }
 
-picture.addEventListener("change", async () => {
-    const file = picture.files[0];
+picture.addEventListener("change", () => readPicture(picture.files[0]));
+async function readPicture(file) {
+    if (picture.disabled) return;
     if (!file) return;
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
         statusLine.textContent = "Choose a PNG, JPEG or WebP image under 8 MB.";
@@ -34,9 +35,10 @@ picture.addEventListener("change", async () => {
             statusLine.textContent = "Crop the screenshot to the headline and try again.";
             return;
         }
-        statusLine.textContent = "Reading English and Bengali text…";
+        showPreview(file);
+        statusLine.textContent = "Reading English, Bengali and Hindi text…";
         const engine = await loadOCR();
-        worker = await engine.createWorker(["eng", "ben"]);
+        worker = await engine.createWorker(["eng", "ben", "hin"]);
         const { data } = await worker.recognize(file);
         const extracted = data.text.trim();
         if (extracted) {
@@ -55,4 +57,4 @@ picture.addEventListener("change", async () => {
         query.readOnly = false;
         if (worker) await worker.terminate();
     }
-});
+}

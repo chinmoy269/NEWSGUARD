@@ -12,6 +12,13 @@ import requests
 
 BASE = "https://api.tavily.com/"
 LOCK = Lock()
+_budget = {}
+
+
+def budget_snapshot():
+    if time.time() - _budget.get("checked", 0) < 600:
+        return _budget.copy()
+    return None
 SOCIAL = ("facebook.com", "instagram.com", "x.com", "twitter.com", "tiktok.com",
           "reddit.com", "pinterest.com", "threads.net", "youtube.com")
 
@@ -61,6 +68,7 @@ def check_budget(usage):
         raise Unavailable("Use a Tavily free plan with pay-as-you-go disabled.")
     if type(used) is not int or used < 0 or type(limit) is not int or not 0 < limit <= 1000:
         raise Unavailable("Cannot verify Tavily free credits. Search paused.")
+    _budget.update(used=used, limit=limit, checked=time.time())
     if used >= limit:
         raise Unavailable("Tavily monthly free credits exhausted.")
     key = usage.get("key")

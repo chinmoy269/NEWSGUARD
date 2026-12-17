@@ -1,11 +1,32 @@
 # NewsGuard
 
+## Evidence and reports
+
+The checker normalises tracking URLs, ranks government and fact-check domains when relevant, broadens forwarded-message searches and groups likely copies using five-word sequences. The distinct domain count excludes probable copies. Domain labels do not establish editorial independence. Publication dates are shown in UTC when parseable. The headline comparison uses only the submitted body and is separate from external evidence. Some paraphrases, direct opposites, dates and totals are recognised. English, Bengali and Hindi equivalence rules cover selected school and transport examples. Broad translation and image provenance still require review.
+
+The browser streams initial links and the completed report from POST /detect/stream. Standard POST /detect and JSON /api/detect remain available. Coverage counts sampled supported claims only. Save a query explicitly to keep it in this browser. Prepare follow-up adds prior topic keywords for review. Print or save PDF expands source passages. Use the browser print dialog to select a PDF destination.
+
+## Media and extension
+
+PDF.js reads up to 30 text pages. For scanned pages upload screenshots. Videos provide five sampled frames and optional speech transcription of the first minute. Use short clips to keep browser memory usage low. PDF, OCR and speech downloads require internet access and supported codecs. Dictation depends on the browser speech service. Image comparisons use brightness differences. A manual reverse search can help find earlier appearances. No automated authenticity verdict is provided.
+
+The optional Manifest V3 extension is in extension/. Load it as an unpacked extension in Chrome or Edge and select text on a page. The context menu opens a draft on localhost port 5050. Only submit after review.
+
+## Optional configuration
+
+The default passage index uses weighted term overlap and requires no model download. To use multilingual embeddings install requirements-models.txt in a dedicated virtual environment. Set NEWSGUARD_EMBEDDINGS to an existing local Sentence Transformers model folder. Optionally set NEWSGUARD_NLI to a local safetensors sequence classifier whose labels include entailment and contradiction. Models must be trusted, pre-downloaded and compatible with Transformers. Related passages can influence summary ranking. Model hints never set evidence labels. No neural model files ship with this build.
+
+Set NEWSGUARD_DISK_CACHE=1 to cache up to 48 direct publisher reads in instance/pages.sqlite across restarts. Expired entries are purged on subsequent use. Default is off. The server accepts loopback hosts, checks POST origins and limits checker submissions to 60 per minute per process with three simultaneous streamed jobs. Keep this build local. Public hosting still requires authentication, production serving and shared quota enforcement.
+
+Run python -m unittest discover -s tests, node tests/browser-tools.cjs and python benchmark.py from this folder in the activated environment. Benchmark cases are synthetic and cannot measure live news accuracy. The Node smoke test uses simulated controls and network responses.
+
+
 NewsGuard is a local Flask application for reading Indian news and checking what published reports say about a question or claim. Users can inspect the passages behind a summary and open the original articles.
 
 **How to read a result**  
 A search match means the checker found related coverage. The claim indicator counts statements supported by the comparison rules. A generated answer has its own evidence checks. None of these measures is a probability that a story is true.
 
-[Setup](#setup) · [Workflow](#workflow) · [Results](#understanding-results) · [API](#routes-and-api) · [Troubleshooting](#troubleshooting) · [Interview questions and answers](docs/interview.md)
+[Setup](#setup) · [Workflow](#workflow) · [Results](#understanding-results) · [API](#routes-and-api) · [Troubleshooting](#troubleshooting)
 
 ## Technology and architecture
 
@@ -20,7 +41,7 @@ A search match means the checker found related coverage. The claim indicator cou
 | Runtime | python-dotenv, in-memory caches, ThreadPoolExecutor | Load configuration, reuse results and overlap network calls |
 | Testing | unittest, GitHub Actions, Playwright, Chromium | Exercise services, routes and browser behaviour |
 
-The active checker has no database, user login, model training step, vector store or local Ollama requirement. The older training scripts, saved classifier in `ml/` and root-level `gemini_verifier.py` are outside the current request path. See [runtime dependencies](requirements.txt).
+The default checker needs no database, login or trained classifier. Optional SQLite caching and local semantic models are described in the configuration section. The older training scripts, saved classifier in `ml/` and root-level `gemini_verifier.py` are outside the current request path. See [runtime dependencies](requirements.txt).
 
 ## Setup
 
@@ -64,7 +85,7 @@ Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTP
 .\venv\Scripts\python.exe app.py
 ```
 
-Open [NewsGuard](http://127.0.0.1:5000). The app runs locally and needs internet access for external news and OCR resources.
+Open [NewsGuard](http://127.0.0.1:5050). The app runs locally and needs internet access for external news and OCR resources.
 
 Restart Flask after editing settings. Press Ctrl+C to stop it. On macOS or Linux, use `python3 -m venv venv` and replace the Windows Python path with `./venv/bin/python`.
 
@@ -108,7 +129,7 @@ flowchart TD
 
 ## Check sources
 
-Select Check sources at the top right of the navigation bar. Enter a headline, keywords, a question, article text or a public article URL. Alternatively, upload a screenshot and review the extracted text before submitting. Tesseract.js reads English and Bengali in the browser.
+Select Check sources at the top right of the navigation bar. Enter a headline, keywords, a question, article text or a public article URL. Alternatively, upload a screenshot and review the extracted text before submitting. Tesseract.js reads English, Hindi and Bengali in the browser.
 
 The browser accepts PNG, JPEG and WebP images up to 8 MiB and 16 million pixels. The OCR worker runs in the browser. Correct names, dates and punctuation before submitting the extracted text. The checker receives the submitted text.
 
@@ -129,7 +150,7 @@ When a direct page cannot be read, feed descriptions may appear as labelled exce
 
 ### Which evidence counts?
 
-Tavily scores, snippets and generated answers are excluded from verification. Extracted page text can inform the summary, with numbered sources. Only directly read publisher passages count toward the claim indicator. Extracted text can omit context or contain unrelated material. If Tavily is missing, unavailable or returns no usable links, the checker can use Google News RSS, which often yields only headlines. No GNews calls are made by the checker. Homepage search is unchanged.
+Tavily scores, snippets and generated answers are excluded from verification. Extracted page text can inform the summary, with numbered sources. Only directly read publisher passages count toward the claim indicator. Extracted text can omit context or contain unrelated material. Viral and fact-check queries can also search publisher-specific Google News RSS results. If Tavily is missing, unavailable or returns no usable links, the checker can use Google News RSS, which often yields only headlines. No GNews calls are made by the checker. Homepage search is unchanged.
 
 | Evidence | May inform generated answers | Counts towards claim labels |
 | --- | --- | --- |
@@ -191,7 +212,7 @@ With Flask running, try this in a second PowerShell terminal. This can consume p
 
 ```powershell
 $body = @{ query = "When does the Kolkata book fair open in 2026?" } | ConvertTo-Json
-$result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:5000/api/detect' -ContentType 'application/json' -Body $body
+$result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:5050/api/detect' -ContentType 'application/json' -Body $body
 $result | Select-Object success, status, supported, summary
 $result.sources
 ```
@@ -204,7 +225,7 @@ Send a JSON object with string fields. Blank input, a non-string input field or 
 - The local routes have no user authentication. Keep the development server on localhost. A public deployment would need access controls, request limits, quota protection and a production server.
 - The article reader limits schemes and ports, rejects embedded credentials and non-public destinations, and connects to a checked IP. It checks redirect destinations again and verifies the original HTTPS hostname.
 - Searches send terms to external providers. Opening articles contacts publishers. OCR downloads external resources. Gemini receives selected text when enabled. Remove sensitive details before submission.
-- Cached results are process-local. Restarting the server clears them. A local restart cannot remove data already sent to providers.
+- Cached results are process-local. Restarting clears in-memory entries. Optional SQLite entries and saved browser queries persist. A local restart cannot remove data already sent to providers.
 
 ## Code and checks
 
