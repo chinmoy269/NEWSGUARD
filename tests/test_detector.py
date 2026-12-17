@@ -10,6 +10,42 @@ def headline(title):
 
 
 class DetectorTests(unittest.TestCase):
+    @patch("services.detector_service.discover", return_value=([], []))
+    @patch("services.detector_service.read_article_page")
+    def test_long_first_paragraph_keeps_body(self, read_page, discover):
+        from bs4 import BeautifulSoup
+        sentence = "Kolkata Metro will open on Monday."
+        read_page.return_value = BeautifulSoup(
+            "<title>Metro timetable</title><article><p>" + (sentence + " ") * 700 + "</p></article>",
+            "html.parser")
+        url = "https://example.org/story"
+        result = self.client.post("/api/detect", json={"article_url": url}).get_json()
+        self.assertGreater(len(result["claim"]), 19000)
+        self.assertLessEqual(len(result["claim"]), 20000)
+        self.assertTrue(result["claim"].endswith(sentence))
+        self.assertEqual(result["claims"][0]["text"], sentence)
+        page = self.client.post("/detect", data={"query": url})
+        self.assertIn(b"20,000 characters", page.data)
+
+    @patch("services.detector_service.discover", return_value=([], ["TAVILY_API_KEY missing"]))
+    def test_selection_notice_visible_without_provider_details(self, discover):
+        query = " ".join(f"Metro line {i} will open on Monday." for i in range(8))
+        page = self.client.post("/detect", data={"query": query})
+        self.assertIn(b"6 of 8 claims", page.data)
+        self.assertNotIn(b"TAVILY_API_KEY", page.data)
+        self.assertEqual(page.data.count(b'<li id="claim-'), 6)
+
+    @patch("services.detector_service.discover", return_value=([], []))
+    def test_questions_without_punctuation_are_not_claims(self, discover):
+        for question in ("Was Kolkata Metro closed", "Has Kolkata Metro opened", "Can trains run",
+                         "কলকাতায় স্কুল কবে বন্ধ থাকবে"):
+            with self.subTest(question=question):
+                result = self.client.post("/api/detect", json={"query": question}).get_json()
+                self.assertEqual(result["claims"], [])
+        query = "Has Kolkata Metro opened\nKolkata Metro has opened."
+        result = self.client.post("/api/detect", json={"query": query}).get_json()
+        self.assertEqual([c["text"] for c in result["claims"]], ["Kolkata Metro has opened."])
+
     def test_blank_search_returns_to_feed(self):
         response = self.client.get("/search?q=%20%20")
         self.assertEqual(response.status_code, 302)

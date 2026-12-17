@@ -6,9 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+from services.evidence import annotate, compare, RISK, status_fact
+from services.cache import pages
+from services.tavily_search import budget_snapshot
+from services.retrieval import retrieve
+from services.story_summary import years
 from services.article_reader import ArticleUnavailable, read_article_page
 from services.ipl_roles import current_captain
-from services.story_summary import summarize, excerpts
+from services.story_summary import QUESTION, summarize, excerpts
 from services.discovery import discover, fold, terms
 from services.news_api import search_google_news_rss
 
@@ -35,8 +40,22 @@ def key(s):
 
 
 def statement(s):
-    return (len(s.split()) >= 3 and "?" not in s and VERB.search(key(s))
-            and not re.match(r"^(what|why|when|where|who|how|whether|please|did|does|is|are|will)\b", s, re.I))
+    return (len(s.split()) >= 3 and not QUESTION.search(s)
+            and not re.match(r"^(whether|please)\b", s, re.I)
+            and (VERB.search(key(s)) or status_fact(s) or re.search(r"(?:है|हैं|था|थी|होगा|होंगे)[।.]?$", s)))
+
+
+def article_prefix(text, limit=20000):
+    """Prefer a nearby sentence boundary without dropping a long paragraph."""
+    if len(text) <= limit or text[limit].isspace():
+        return text[:limit].rstrip()
+    prefix = text[:limit]
+    start = max(0, limit - 500)
+    for pattern in (r"(?<=[.!?])\s+|\n|।", r"\s+"):
+        boundaries = list(re.compile(pattern).finditer(prefix, start))
+        if boundaries:
+            return prefix[:boundaries[-1].end()].rstrip()
+    return prefix
 
 
 def paragraphs(page):
@@ -65,10 +84,14 @@ def paragraphs(page):
 
 @lru_cache(maxsize=48)
 def read(url, bucket):
+    cached = pages(url, bucket)
+    if cached:
+        return cached
     page = read_article_page(url)
     body = paragraphs(page)
     if url.startswith("https://www.jiostar.com/news/") and not body:
         body = [p.get_text(" ", strip=True) for p in page.select("p") if not p.find_parent(["footer", "nav"])]
+    pages(url, bucket, body[:100])
     return body[:100]
 
 
@@ -86,7 +109,7 @@ def opposite(s):
 
 def evidence(claim, title, body):
     target = key(claim)
-    if RELATIVE.search(target) or len(target) > 500:
+    if RISK.search(target) or RELATIVE.search(target) or len(target) > 500:
         return {}
     inverse = opposite(target)
     found = {}
@@ -98,15 +121,17 @@ def evidence(claim, title, body):
             if value in (f"the claim that {target} is false", f"false claim: {target}",
                          f"{target} এই দাবি মিথ্যা"):
                 found["Contradicted"] = line
-            elif not cautious:
+            elif not cautious and not RISK.search(line) and not re.search(r"\b(?:rumour|unverified|satire)\b|अफवाह|ভুয়ো", title, re.I):
                 if value == target:
                     found["Supported"] = line
                 elif value == inverse:
                     found["Contradicted"] = line
+                elif label := compare(target, value):
+                    found[label] = line
     return found
 
 
-def check_news(value):
+def check_news(value, progress=None):
     if not isinstance(value, str) or not value.strip() or len(value) > 20000:
         raise ValueError("Enter a headline, keywords, article link or up to 20,000 characters of text.")
     value = value.strip()
@@ -115,6 +140,7 @@ def check_news(value):
         return official
     original = ""
     notes = []
+    headline_check = None
     if re.fullmatch(r"(?:https?://|www\.)\S+", value, re.I):
         url = "https://" + value if value.lower().startswith("www.") else value
         original = (urlsplit(url).hostname or "").removeprefix("www.")
@@ -129,12 +155,19 @@ def check_news(value):
                 title = heading.get_text(" ", strip=True)
                 break
         body = paragraphs(page)
+        if body and title:
+            overlaps = set(terms(title)) & set(terms(" ".join(body)[:30000]))
+            match = evidence(title, "", body[:100]) if statement(title) else {}
+            headline_check = ("Body contains opposing wording" if "Contradicted" in match else
+                              "Body repeats the headline claim" if "Supported" in match else
+                              "Limited shared wording. Review the headline against the article." if
+                              len(overlaps) < len(set(terms(title))) * .4 else "Related wording in article body")
         value = "\n".join([title, *body])
         if not body:
             notes.append("Only the submitted headline was readable.")
         if len(value) > 20000:
-            notes.append("Only the first 20,000 characters of this page were processed.")
-            value = value[:20000].rsplit("\n", 1)[0]
+            notes.append("This article exceeds 20,000 characters. Only the opening portion was checked.")
+            value = article_prefix(value)
     parts = list(dict.fromkeys(p for p in sentences(value) if terms(p)))
     if not parts:
         raise ValueError("Enter a specific name, place or event.")
@@ -142,14 +175,17 @@ def check_news(value):
     pool = statements or parts
     chosen = pool if len(pool) <= 6 else [pool[i*(len(pool)-1)//5] for i in range(6)]
     if len(pool) > 6:
-        notes.append(f"Selected 6 of {len(pool)} candidates across the text. Submit smaller batches to check the rest.")
+        unit = "claims" if statements else "passages"
+        notes.append(f"Selected {len(chosen)} of {len(pool)} {unit}. Submit smaller batches to check the rest.")
     if statements and len(statements) < len(parts):
-        notes.append(f"{len(parts)-len(statements)} other lines or sentences were outside the claim count.")
+        notes.append(f"Lines or sentences excluded from the claim count: {len(parts)-len(statements)}.")
     claims = [dict(text=p, refs=[], label="Unresolved") for p in chosen] if statements else []
     try:
         items, warnings = discover(list(dict.fromkeys(chosen+[parts[0]])), search_google_news_rss, checker=True)
     except OSError as exc:
         raise SearchUnavailable("News search is unavailable. Please try again later. " + str(exc)) from exc
+    if progress:
+        progress("Found " + str(len(items)) + " related links. Reading publisher pages.", items)
     sources = []
     bodies = []
     groups = {}
@@ -188,9 +224,13 @@ def check_news(value):
             body = fetched.get(a["url"], [])
             item = {k: a[k] for k in ("publisher", "date", "title", "url")}
             group = groups.setdefault(fold(a["title"]), number)
-            item.update(group=group, passages=[], label="MATCH FOUND",
+            item.update(timestamp=a.get("time", 0), group=group, passages=[], label="MATCH FOUND",
                         reason="Article text checked" if body else "Headline only")
             for i, claim in enumerate(claims, 1):
+                requested = years(claim["text"])
+                edition = years(a["title"])
+                if requested and edition and requested.isdisjoint(edition):
+                    continue
                 for label, line in evidence(claim["text"], a["title"], body).items():
                     claim["refs"].append(dict(number=number, label=label))
                     item["passages"].append(dict(claim=i, label=label, text=line))
@@ -206,12 +246,27 @@ def check_news(value):
                 bodies.append([snippet])
             else:
                 bodies.append(body)
+    if progress:
+        progress("Compared claims. Preparing citations and summary.", [])
+    timeline = annotate(sources, bodies)
+    suggestions = retrieve(value, claims, sources, bodies, sentences, notes)
+    for i, source in enumerate(sources):
+        if source.get("duplicate_of"):
+            bodies[i] = []
     for claim in claims:
         labels = {ref["label"] for ref in claim["refs"]}
         label = "Mixed" if len(labels)>1 else next(iter(labels), "Unresolved")
         claim["label"] = label
+    for suggestion in suggestions:
+        sources[suggestion["number"]-1].setdefault("semantic", []).append(suggestion["text"])
     digest = summarize(value, bool(claims), sources, bodies)
+    domains = {s["domain"].removeprefix("www.") for s in sources
+               if s["reason"] == "Article text checked" and not s.get("duplicate_of")}
+    counts = {label: sum(c["label"] == label for c in claims)
+              for label in ("Supported", "Mixed", "Contradicted", "Unresolved")}
     return dict(status="MATCH FOUND" if sources else "NO MATCH FOUND", claim=value,
                 query=" ".join(terms(parts[0])[:10]), claims=claims, sources=sources,
                 supported=sum(c["label"]=="Supported" for c in claims),
-                notices=notes+warnings, **digest)
+                input_notices=notes, notices=notes+warnings, timeline=timeline, suggestions=suggestions,
+                budget=budget_snapshot(), headline_check=headline_check, counts=counts, distinct_domains=len(domains),
+                coverage=round(100*counts["Supported"]/len(claims)) if claims else None, **digest)

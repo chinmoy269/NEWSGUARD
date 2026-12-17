@@ -1,0 +1,99 @@
+  <section class="findings" aria-labelledby="summary">
+    <h2 id="summary">News summary</h2>
+    {% set basis = result.summary_basis %}
+    {% if result.summary_rejected or 'excerpts' in basis or 'Related passages' in basis %}
+      <p class="muted">Source excerpts · No generated answer</p>
+    {% elif basis.startswith('Insufficient evidence') %}<p class="muted">Insufficient evidence</p>
+    {% elif basis in ['Headline only', 'Different accounts', 'Clarification needed', 'Submitted story · Unverified'] %}
+      <p class="muted">{{ basis }}</p>
+    {% endif %}
+    <p dir="auto">{% for part in result.summary_parts %}
+      {{ part.text }}
+      {% for n in part.refs %}
+        <a href="#source-{{ n }}" aria-label="Source {{ n }}">[{{ n }}]</a>
+      {% endfor %}
+    {% endfor %}</p>
+    {% if result.headline_check %}<p><b>Headline and article</b> · {{ result.headline_check }}. This compares the submitted page with itself.</p>{% endif %}
+    <hr>
+    <h2>Verification</h2>
+    {% if not result.sources %}<h3>NO MATCH FOUND</h3>{% else %}<p class="meta">{{ result.status }} · Related coverage</p>{% endif %}
+    {% set n = result.claims|length %}
+    {% if result.distinct_domains is defined %}
+    <p>{{ result.distinct_domains }} distinct domains read after copy filtering. Separate domains may share reporting.</p>
+    {% endif %}
+    {% if n %}
+    <div class="totals">
+      {% for label, total in result.counts|default({})|items %}<span class="{{ label }}"><strong>{{ total }}</strong> {{ label }}</span>{% endfor %}
+    </div>
+    <div class="assessment">
+      <svg viewBox="0 0 120 120" width="160" aria-label="Claim support">
+        {% for c in result.claims %}
+        <a href="#claim-{{ loop.index }}" aria-label="Claim {{ loop.index }} {{ c.label }}">
+          <title>Claim {{ loop.index }} · {{ c.label }}</title>
+          <circle class="{{ c.label }}" cx="60" cy="60" r="49" pathLength="100"
+            transform="rotate({{ -90 + 360*loop.index0/n }} 60 60)"
+            stroke-dasharray="{{ 100/n - (1 if n>1 else 0) }} 100"/>
+        </a>
+        {% endfor %}
+        <text x="60" y="59" font-size="22">{{ result.supported }}/{{ n }}</text>
+        <text x="60" y="74" font-size="11">supported</text>
+      </svg>
+      <p>{{ result.coverage }}% of sampled claims supported. This measures evidence coverage, not the probability of truth. Select a segment to inspect a claim.</p>
+    </div>
+    <ol class="claims">{% for c in result.claims %}
+      <li id="claim-{{ loop.index }}" class="{{ c.label }}" tabindex="-1">
+        <strong>{{ c.label }}</strong> · {{ c.text }}
+        {% if not c.refs %}<small>No matching direct passage.</small>{% endif %}
+        {% for r in c.refs %}<a href="#source-{{ r.number }}" aria-label="{{ r.label }} by source {{ r.number }}">[{{ r.number }}]</a> {% endfor %}
+      </li>
+    {% endfor %}</ol>
+    {% endif %}
+  </section>
+  {% if result.suggestions %}
+  <section class="findings">
+    <h2>Related passages for review</h2>
+    <p>These suggestions are excluded from the claim count.</p>
+    {% for row in result.suggestions %}
+      <p>{% if row.claim %}Claim {{ row.claim }} · {% endif %}{{ row.hint }} <a href="#source-{{ row.number }}">[{{ row.number }}]</a></p>
+      <blockquote>{{ row.text }}</blockquote>
+    {% endfor %}
+  </section>
+  {% endif %}
+  <section class="findings" aria-labelledby="reports">
+    <h2 id="reports">Sources ({{ result.sources|length }})</h2>
+    {% if result.timeline %}
+    <details><summary>Publication timeline (UTC)</summary>
+      <ol>{% for entry in result.timeline %}<li>{{ entry.day }} · <a href="#source-{{ entry.number }}">{{ result.sources[entry.number-1].title }}</a></li>{% endfor %}</ol>
+    </details>
+    {% endif %}
+    {% for item in result.sources %}
+    <article class="result" id="source-{{ loop.index }}" tabindex="-1">
+      <p class="meta">[{{ loop.index }}] {{ item.publisher }} · {{ item.date|news_date or 'Date unavailable' }}</p>
+      {% if item.domain %}<small>{{ item.category }} · {{ item.domain }}</small>{% endif %}
+      {% if item.duplicate_of %}<p>Likely copy of <a href="#source-{{ item.duplicate_of }}">[{{ item.duplicate_of }}]</a>. Excluded from the summary.</p>{% endif %}
+      <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
+      <p>{{ item.reason|replace('Tavily page text', 'Page text') }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
+      {% if item.summary_quotes %}<details><summary>Passages used in the summary</summary>
+        {% for line in item.summary_quotes %}<blockquote dir="auto">{{ line }}</blockquote>{% endfor %}
+      </details>{% endif %}
+      {% for passage in item.passages %}
+      <details><summary>Claim {{ passage.claim }} · {{ passage.label }} · Read passage</summary>
+        <blockquote>{{ passage.text }}</blockquote>
+      </details>
+      {% endfor %}
+    </article>
+    {% else %}<p>No qualifying links. Try a specific place, date or name.</p>{% endfor %}
+  </section>
+
+  <section class="findings">
+    <h2>Limits of this check</h2>
+    <p>Names, dates, translations and paraphrases may be missed. Publisher labels describe domains only. Open the passages to review the context.</p>
+    {% if result.budget %}<p>Last reported search usage before a request · {{ result.budget.used }} of {{ result.budget.limit }} credits</p>{% endif %}
+    {% for notice in result.notices if not notice.startswith("Tavily Search returned") %}
+      <p>{{ notice|replace("Tavily","Search provider")|replace("TAVILY_API_KEY","the search key") }}</p>
+    {% endfor %}
+    <button type="button" id="print">Print or save PDF</button>
+    <label for="follow">Follow-up about this topic</label>
+    <input id="follow" maxlength="400" placeholder="What changed since then?">
+    <button id="ask" type="button" data-topic="{{ (result.query|default(query))[:180] }}">Prepare follow-up</button>
+  </section>

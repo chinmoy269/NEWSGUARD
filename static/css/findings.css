@@ -15,3 +15,28 @@
 .findings :target { outline:2px solid var(--accent); outline-offset:4px; scroll-margin-top:8rem }
 .findings summary { cursor:pointer; padding-block:.5rem }
 .findings blockquote { margin:0; padding-left:1rem; border-left:2px solid var(--accent) }
+#checker { overflow-wrap:anywhere }
+#checker :is(input,button,select,textarea,details) { max-width:100%; min-width:0 }
+#checker summary { cursor:pointer; font-weight:600 }
+#checker details[open] > summary { color:var(--accent) }
+#tools select { padding:.7rem; background:#202020; color:inherit }
+#checker :is(#history,#progress:not(:empty)) { padding:1rem 0; border-bottom:1px solid var(--line) }
+#tools p,#history li,#ocr-status { margin:.55rem 0; color:var(--muted); font-size:.94rem }
+#progress a,#report label,#preview { display:block; margin-top:1rem }
+#frames { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:.5rem }
+#frames button { padding:4px }
+#frames img,#preview { max-width:100%; max-height:200px; object-fit:contain }
+#report { scroll-margin-top:5rem }
+#report input { width:100%; margin:.5rem 0 }
+.totals { display:flex; flex-wrap:wrap; gap:.75rem 1rem; padding:.75rem 0; border-block:1px solid var(--line) }
+.claims li { border-left:3px solid var(--tone); padding-left:.8rem }
+.claims small { display:block; color:var(--muted) }
+@media print {
+  :root { color-scheme:light; --ink:#111; --muted:#222; --accent:#222 }
+  .mast,footer,#checker :is(form,button,input,label,#history,#progress) { display:none!important }
+  body,.findings,#report * { background:white!important; color:black!important; overflow:visible }
+  #report a[href^="http"]::after { content:" (" attr(href) ")"; font-size:9pt }
+  .assessment { display:block }
+  .assessment svg { display:none }
+  .findings { border:0; padding:0 }
+}

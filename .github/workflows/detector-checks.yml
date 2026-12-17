@@ -42,7 +42,9 @@ jobs:
               result = check_news("IS SOURAV GANGULI IS THE HOST OF BIG BOSS BANGLA 2026")
           assert "ganguly" in result["summary"].lower() and "host" in result["summary"].lower(), result["summary_basis"]
           PY
-      - run: node --check static/js/detector-ocr.js
+      - run: for script in static/js/*.js extension/*.js; do node --check "$script" || exit 1; done
+      - run: node tests/browser-tools.cjs
+      - run: python benchmark.py
       - run: python -m playwright install --with-deps chromium
       - run: sudo apt-get install -y fonts-noto-core
       - name: Browser, OCR and live source checks
@@ -116,7 +118,7 @@ jobs:
                             notices=["Tavily Search returned source links."],
                             sources=[dict(title="Library reopens", publisher="Sample Daily", date="",
                                           url="https://example.org/story", group=1, reason="Article text checked")])
-              with patch("app.check_news", return_value=sample):
+              with patch("services.stream.check_news", return_value=sample):
                   page.locator("#query").fill("When did the library reopen?")
                   page.get_by_role("button", name="Search sources").click()
                   box = page.locator('[aria-labelledby="summary"]')
@@ -130,11 +132,11 @@ jobs:
               with patch("services.detector_service.search_google_news_rss", return_value=[]):
                   page.locator("#query").fill("Test headline edited after OCR")
                   page.get_by_role("button", name="Search sources").click()
-                  assert page.get_by_role("heading", name="NO MATCH FOUND").count() == 1
+                  page.get_by_role("heading", name="NO MATCH FOUND").wait_for()
               with patch("services.detector_service.search_google_news_rss", side_effect=OSError()):
                   page.locator("#query").fill("Test search failure")
                   page.get_by_role("button", name="Search sources").click()
-                  assert page.get_by_text("News search is unavailable. Please try again later.").count() == 1
+                  page.get_by_text("News search is unavailable. Please try again later.").wait_for()
               report["edited_text_and_failure"] = "passed"
               browser.close()
           server.shutdown()

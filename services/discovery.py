@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
 import requests
+from services.evidence import canonical_url, source_type, rewrite, FACT_CHECKERS, status_fact
 from services import news_api as api, tavily_search
 
 
@@ -40,7 +41,7 @@ def terms(s, language=0):
         s = re.sub(r"\bfinal\b", "finale", s)
     for pattern, aliases in PATTERNS:
         s = pattern.sub(aliases[language], s)
-    return list(dict.fromkeys(w for w in re.findall(r"[\w\u0980-\u09ff]+", s) if w not in STOP))
+    return list(dict.fromkeys(w for w in re.findall(r"[\w\u0900-\u0963\u0966-\u09ff]+", s) if w not in STOP))
 
 
 def stem(word):
@@ -120,11 +121,17 @@ def discover(parts, rss, checker=False):
             # Keep question words, date separators and negation for web search.
             primary_queries.append(" ".join(part.split())[:240])
             pair = variants(part)
+            fact = status_fact(part)
+            translated = (" ".join(fact) if fact else rewrite(part))
+            if translated != fold(part).strip(" ।.!?") and re.search(r"[\u0900-\u09ff]", part):
+                translations.append(translated[:240])
             if len(pair) > 1:
                 translations.append(pair[0] if bn(part) else pair[-1])
         requests_to_make = list(dict.fromkeys(primary_queries + translations))
         if len(requests_to_make) == 1 and re.search(r"\b(release date|launch date|opening date|premiere date)\b|মুক্তির তারিখ", parts[0], re.I):
             requests_to_make.append("official announcement " + queries[0])
+        if len(requests_to_make) == 1 and re.search(r"\b(viral|hoax|fake|forwarded|misleading|fact.check)\b|ভাইরাল|वायरल", parts[0], re.I):
+            requests_to_make.append("fact check " + queries[0])
         tavily, messages = tavily_search.search(requests_to_make)
         notices.update(messages)
         if tavily and len(requests_to_make) > 2:
@@ -142,12 +149,19 @@ def discover(parts, rss, checker=False):
         if "bigg boss bangla" in q:
             queries.append(q.replace("bigg boss bangla", "bigg boss bengali"))
     if checker:
+        if re.search(r"\b(viral|hoax|fake|forwarded|misleading|fact.check)\b|ভাইরাল|वायरल", parts[0], re.I):
+            queries.insert(1, "fact check " + queries[0])
+        if any(q.startswith("fact check ") for q in queries):
+            queries.insert(2, "(" + " OR ".join("site:"+site for site in FACT_CHECKERS[:3]) + ") " + queries[0])
         queries.append("site:gov.in " + " ".join(queries[0].split()[:4]))
     for q in list(queries):
         if len(q.split()) > 4 and not q.startswith("site:"):
             queries.append(" ".join(q.split()[:4]))
     def lookup(q):
         return rss(q, max_results=25, for_detector=True)
+    if tavily and any(q.startswith("fact check ") for q in queries):
+        for q in queries[1:3]:
+            jobs.append(("Google News", lookup, (q,)))
     if tavily:
         jobs.insert(0, ("Tavily", lambda: tavily, ()))
     else:
@@ -185,11 +199,13 @@ def discover(parts, rss, checker=False):
                 date = a.get("publishedAt") or a.get("published") or ""
                 record = dict(a, title=title, publisher=publisher, date=date, publishedAt=date,
                               host=parsed.hostname, tokens=set(terms(title)), time=stamp(date))
+                if checker:
+                    record["tokens"].update(terms(rewrite(title)))
                 if name == "Tavily":
                     record["body_tokens"] = set(terms(" ".join(a["extracted"])[:8000]))
                 if name == "Google News":
                     record.update(content="", description="")
-                items.setdefault(url.split("#")[0], record)
+                items.setdefault(canonical_url(url) if checker else url.split("#")[0], record)
     # Curated discovery link, never a cached answer or proof.
     primary = None
     if checker:
@@ -200,7 +216,7 @@ def discover(parts, rss, checker=False):
                 primary = ("https://www.jiostar.com/news/"
                            "bigg-boss-bangla-set-to-premiere-on-30-august-on-star-jalsha-and-jiohotstar/")
                 title = "Bigg Boss Bangla Set To Premiere On 30 August On Star Jalsha And JioHotstar"
-                items[primary] = dict(items.get(primary, {}), url=primary, title=title, publisher="JioStar",
+                items[canonical_url(primary)] = dict(items.get(canonical_url(primary), {}), url=primary, title=title, publisher="JioStar",
                                       date="2026-08-07", host="www.jiostar.com",
                                       tokens=set(terms(title)), time=stamp("2026-08-07"))
     if not completed and not primary:
@@ -208,6 +224,8 @@ def discover(parts, rss, checker=False):
     ranked = []
     for part in parts:
         ordered = terms(part)
+        if checker:
+            ordered = list(dict.fromkeys(ordered + terms(rewrite(part))))
         target = set(ordered)
         def score(a):
             headline = target & a["tokens"]
@@ -220,7 +238,7 @@ def discover(parts, rss, checker=False):
             if {"bigg", "boss", "bangla"} <= target and not {"bigg", "boss", "bangla"} <= shared:
                 return ()
             return (a["url"] == primary, checker and a["host"] != "news.google.com", len(shared), len(headline),
-                    a["host"].endswith((".gov.in", ".nic.in")), bn(part) == bn(a["title"]), a["time"])
+                    source_type(a["host"]) in ("Government domain", "Fact-check publisher"), bn(part) == bn(a["title"]), a["time"])
         ranked.append(sorted((a for a in items.values() if score(a)), key=score, reverse=True))
     # Interleave claims so later sentences get space in the reading budget.
     results = {}

@@ -6,7 +6,45 @@ from flask import Flask, redirect, render_template, request, url_for
 from services.detector_service import SearchUnavailable, check_news
 from services.news_api import get_top_headlines
 
+from services.stream import stream_report
+from collections import deque
+from threading import Lock
+from time import monotonic
+
 app = Flask(__name__)
+app.config.update(MAX_CONTENT_LENGTH=512000, MAX_FORM_MEMORY_SIZE=512000)
+app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", "[::1]"]
+_recent = deque()
+_quota_lock = Lock()
+
+
+@app.before_request
+def guard_local_checker():
+    if request.method != "POST" or request.path not in {"/detect", "/api/detect", "/detect/stream"}:
+        return
+    origin = request.headers.get("Origin")
+    if origin and origin.rstrip("/") != request.host_url.rstrip("/"):
+        return {"error": "Open the checker directly on this device.", "success": False}, 403
+    if not app.testing and request.remote_addr:
+        now = monotonic()
+        with _quota_lock:
+            while _recent and now - _recent[0] >= 60:
+                _recent.popleft()
+            if len(_recent) >= 60:
+                return {"error": "Please wait a minute before checking more stories.", "success": False}, 429
+            _recent.append(now)
+
+
+app.add_url_rule("/detect/stream", view_func=stream_report, methods=["POST"])
+
+
+@app.after_request
+def private_checks(response):
+    if request.path in ("/detect", "/api/detect", "/detect/stream"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @app.route("/")
@@ -238,4 +276,4 @@ def terms():
 
 
 if __name__ == "__main__":
-    app.run()
+    app.run(host='127.0.0.1', port=5050, debug=False)
