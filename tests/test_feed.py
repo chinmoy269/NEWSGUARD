@@ -8,6 +8,20 @@ class FeedTests(unittest.TestCase):
     @patch.dict(news_api._gnews_cache, clear=True)
     @patch.object(news_api, "GNEWS_API_KEY", "test")
     @patch.object(news_api.requests, "get")
+    def test_bad_metadata_does_not_break_homepage(self, get):
+        from app import app
+        get.return_value = Mock(status_code=200, json=lambda: {"articles": [
+            {"title": "Metro timetable", "publishedAt": 123, "image": {}, "source": "Daily"},
+            {"title": "Second story", "image": {"url": "bad"}},
+        ]})
+        page = app.test_client().get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Daily", page.data)
+        self.assertIn(b"Second story", page.data)
+
+    @patch.dict(news_api._gnews_cache, clear=True)
+    @patch.object(news_api, "GNEWS_API_KEY", "test")
+    @patch.object(news_api.requests, "get")
     def test_category_pagination_cache_and_partial_failure(self, get):
         def batch(start):
             items = [{"title": str(i), "url": str(i)} for i in range(start, start + 10)]

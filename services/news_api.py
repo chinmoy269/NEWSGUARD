@@ -569,6 +569,24 @@ def get_article_source_name(
 # TOP HEADLINES
 # ============================================================
 
+def normalize_article(row):
+    """Keep usable stories even when a provider returns malformed metadata."""
+    if not isinstance(row, dict) or not isinstance(row.get("title"), str) or not row["title"].strip():
+        return None
+    article = dict(row)
+    for field in ("url", "image", "description", "content", "publishedAt", "published"):
+        if field in article and not isinstance(article[field], str):
+            article[field] = ""
+    source = article.get("source")
+    if isinstance(source, str):
+        source = {"name": source}
+    if isinstance(source, dict):
+        article["source"] = {k: v for k, v in source.items() if isinstance(v, str)}
+    elif "source" in article:
+        article["source"] = {}
+    return article
+
+
 def get_top_headlines(
     category="general"
 ):
@@ -633,8 +651,9 @@ def get_top_headlines(
         if not isinstance(batch, list) or not batch:
             break
         previous_count = len(articles)
-        for item in batch[:10]:
-            if not isinstance(item, dict) or not item.get("title"):
+        for row in batch[:10]:
+            item = normalize_article(row)
+            if item is None:
                 continue
             identity = item.get("url") or item["title"].casefold()
             if identity not in seen:
