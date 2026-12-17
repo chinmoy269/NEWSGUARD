@@ -122,9 +122,12 @@ def check_news(value):
             page = read_article_page(url)
         except ArticleUnavailable as exc:
             raise SearchUnavailable(str(exc)) from exc
-        heading = page.find("h1") or page.title
         meta = page.select_one('meta[property="og:title"][content]')
-        title = heading.get_text(" ", strip=True) if heading else meta["content"] if meta else ""
+        title = (meta["content"].strip() if meta else "")
+        for heading in (page.find("h1"), page.title):
+            if heading and heading.get_text(strip=True):
+                title = heading.get_text(" ", strip=True)
+                break
         body = paragraphs(page)
         value = "\n".join([title, *body])
         if not body:

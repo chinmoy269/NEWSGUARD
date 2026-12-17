@@ -1,10 +1,10 @@
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from services.article_reader import article_preview
-from flask import Flask, render_template, request
+from flask import Flask, redirect, render_template, request, url_for
 
 from services.detector_service import SearchUnavailable, check_news
-from services.news_api import get_top_headlines, search_news
+from services.news_api import get_top_headlines
 
 app = Flask(__name__)
 
@@ -65,12 +65,7 @@ def search():
 
 
     if not query:
-
-        return render_template(
-            "index.html",
-            news=[],
-            category="general"
-        )
+        return redirect(url_for("home"))
 
 
     from services.discovery import discover

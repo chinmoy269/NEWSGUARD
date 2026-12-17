@@ -160,6 +160,8 @@ def discover(parts, rss, checker=False):
         for name, task in tasks:
             try:
                 rows = task.result()
+                if not isinstance(rows, list):
+                    raise ValueError("Invalid news response")
                 completed = True
             except PermissionError as exc:
                 notices.add(str(exc) if name == "GNews" else name + " access denied.")
@@ -167,7 +169,10 @@ def discover(parts, rss, checker=False):
             except Exception:
                 notices.add(name + " search was incomplete.")
                 continue
-            for a in rows:
+            for row in rows:
+                a = api.normalize_article(row)
+                if a is None:
+                    continue
                 url = a.get("url") or ""
                 try:
                     parsed = urlsplit(url)

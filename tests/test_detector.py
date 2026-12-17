@@ -10,6 +10,31 @@ def headline(title):
 
 
 class DetectorTests(unittest.TestCase):
+    def test_blank_search_returns_to_feed(self):
+        response = self.client.get("/search?q=%20%20")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, "/")
+
+    @patch("services.news_api.search_google_news_rss", return_value=[])
+    @patch("services.news_api.GNEWS_API_KEY", "test")
+    @patch("services.discovery.gnews")
+    def test_search_keeps_valid_results_after_bad_rows(self, provider, rss):
+        provider.return_value = [None, {"title": 42, "url": []},
+                                 dict(headline("Metro timetable"), source="Daily", publishedAt=123)]
+        page = self.client.get("/search?q=Metro+timetable")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Daily", page.data)
+        self.assertIn(b"Read Article: Metro timetable", page.data)
+
+    @patch("services.detector_service.search_google_news_rss", return_value=[])
+    @patch("services.detector_service.read_article_page")
+    def test_empty_heading_uses_article_title(self, read_page, rss):
+        from bs4 import BeautifulSoup
+        read_page.return_value = BeautifulSoup("<title>Metro timetable</title><h1> </h1>", "html.parser")
+        result = self.client.post("/api/detect", json={"article_url": "https://example.org/story"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json["claim"], "Metro timetable")
+
     def setUp(self):
         for mock in (patch("services.news_api.GNEWS_API_KEY", None),
                      patch.dict("os.environ", {"NEWSGUARD_RSS": "", "TAVILY_API_KEY": "", "NEWSGUARD_GEMINI_KEY": ""}),
