@@ -7,6 +7,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/style.css">
   <script src="/static/js/images.js" defer></script>
+  <script src="/static/js/permissions.js" defer></script>
 </head>
 <body>
 <header class="mast">
@@ -19,6 +20,12 @@
     <a class="check" href="/detect">Check sources</a>
   </nav>
 </header>
+<div class="wrap consent-bar">
+  <span id="choice-status" role="status">External images and optional tools are off.</span>
+  <button type="button" data-choices>Privacy choices</button>
+</div>
+<noscript>Enable JavaScript to manage permissions before searching. You can still read the headlines and policies.</noscript>
+{% include "_permissions.html" %}
 <main class="wrap">{% block body %}{% endblock %}</main>
 <footer class="wrap"><a href="/">NewsGuard</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms &amp; Conditions</a></footer>
 </body>

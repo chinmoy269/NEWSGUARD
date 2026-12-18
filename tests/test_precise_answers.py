@@ -3,6 +3,7 @@ from datetime import date
 from unittest.mock import patch
 
 from app import app
+from permission_fixture import opted_in
 from services.answers import age_answer, profile_birth
 from bs4 import BeautifulSoup
 from services.detector_service import sentences
@@ -11,7 +12,7 @@ from services.detector_service import sentences
 class PreciseAnswers(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(app.config, TESTING=True))
-        self.client = app.test_client()
+        self.client = opted_in(app)
         self.rows = {}
         self.enterContext(patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": ""}))
         self.enterContext(patch("services.detector_service.read",

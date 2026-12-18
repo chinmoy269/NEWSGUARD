@@ -23,6 +23,13 @@ MEDIA_CSP = CSP.replace(
 )
 
 
+def permission(name):
+    """Only an explicit, unambiguous opt-in for this policy version counts."""
+    header = request.headers.getlist("X-NewsGuard-" + name)
+    values = header + request.form.getlist("ng_" + name)
+    return values == ["v1"]
+
+
 def configure(app):
     production = os.getenv("NEWSGUARD_PRODUCTION") == "1"
     app.config.update(PRODUCTION=production, MAX_FORM_PARTS=20,
@@ -51,7 +58,7 @@ def configure(app):
         if production and request.endpoint == "static":
             if request.view_args["filename"] not in {
                 "favicon.svg", "css/style.css", "css/findings.css", "js/images.js",
-                "js/check.js", "js/media.js", "js/detector-ocr.js"
+                "js/check.js", "js/permissions.js", "js/media.js", "js/detector-ocr.js"
             }:
                 return "Not found", 404
         if production and request.endpoint == "home" and set(request.args) - {"category"}:
@@ -84,6 +91,9 @@ def configure(app):
             token = request.headers.get("X-CSRF-Token") or request.form.get("csrf", "")
             if not expected or not token.isascii() or not secrets.compare_digest(expected, token):
                 return {"error": "Reload the checker and try again."}, 403
+        if not (permission("terms") and permission("search")):
+            return {"error": "Review Privacy choices before sending a search or article."}, 403
+        g.allow_ai = request.path in CHECKS and permission("ai")
         if request.path != "/detect/stream" and production:
             if not slots.acquire(blocking=False):
                 return {"error": "Busy. Try again shortly."}, 429

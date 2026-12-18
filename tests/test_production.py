@@ -17,7 +17,7 @@ class Production(unittest.TestCase):
 
     def setUp(self):
         self.c = self.app.test_client()
-        self.headers = {"Origin": self.origin}
+        self.headers = {"Origin": self.origin, "X-NewsGuard-Terms":"v1", "X-NewsGuard-Search":"v1"}
 
     def test_startup(self):
         with patch.dict(os.environ, NEWSGUARD_PRODUCTION="1", NEWSGUARD_HOST="news.example.org",
@@ -47,7 +47,7 @@ class Production(unittest.TestCase):
                                 (self.app.test_client(), {**self.headers, "X-CSRF-Token": token})]:
             res = client.post("/api/detect", json={}, headers=headers, base_url=self.origin)
             self.assertEqual(res.status_code, 403)
-        with patch.dict(self.app.view_functions["api_detect"].__globals__, check_news=lambda q: {"claim":q}):
+        with patch.dict(self.app.view_functions["api_detect"].__globals__, check_news=lambda q, allow_ai: {"claim":q}):
             res = self.c.post("/api/detect", json={"query":"private text"}, base_url=self.origin,
                               headers={**self.headers, "X-CSRF-Token":token})
             self.assertEqual(res.json["claim"], "private text")

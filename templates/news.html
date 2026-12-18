@@ -5,7 +5,7 @@
   <a class="muted" href="/">Back to news</a>
   <h1>{{ title or 'Untitled article' }}</h1>
   <p class="meta">{{ source or 'Publisher unavailable' }}{% if published %} · {{ published|news_date }}{% endif %}</p>
-  {% if image and image.startswith(('https://','http://')) %}<img class="photo" src="{{ image }}" alt="">{% endif %}
+  {% if image and image.startswith(('https://','http://')) %}<img class="photo" hidden data-photo="{{ image }}" alt="">{% endif %}
   <p class="excerpt">{{ content or text or 'Preview unavailable.' }}</p>
   <h2>Original Source</h2>
   {% if url and url.startswith(('https://','http://')) %}

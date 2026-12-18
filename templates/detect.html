@@ -9,6 +9,8 @@
     <label for="query">Headline, article link, text or keywords</label>
     <p>Search and AI providers may receive submitted text. Remove personal details and private links first.</p>
     <textarea id="query" name="query" rows="5" required maxlength="20000">{{ query }}</textarea>
+    <button type="button" id="enable-media" data-choices>Review media permissions</button>
+    <fieldset id="media-tools" disabled>
     <label for="picture">Upload screenshot</label>
     <input id="picture" type="file" accept="image/png,image/jpeg,image/webp">
     <p id="ocr-status" aria-live="polite">Review English, Bengali or Hindi text before searching.</p>
@@ -21,10 +23,7 @@
       <button type="button" id="transcribe" hidden>Transcribe first 60 seconds</button>
       <p>PDF and speech tools download external libraries and model files. Video processing stays in your browser.</p>
       <select id="language" aria-label="Speech language"><option value="en-IN">English</option><option value="bn-IN">Bengali</option><option value="hi-IN">Hindi</option></select>
-      <button type="button" id="voice">Dictate a claim</button>
-      <p>Your browser may send dictated audio to its speech service.</p>
-      <button type="button" id="clean">Remove forwarding labels</button>
-      <p id="media-status" role="status"></p>
+
     </details>
     <div id="image-review" hidden>
       <img id="preview" alt="Image selected for review">
@@ -33,6 +32,11 @@
       <p id="comparison" role="status"></p>
       <p>Check for older uses by uploading this image yourself to <a href="https://lens.google.com/" target="_blank" rel="noreferrer">Lens</a>. Text matches alone cannot establish image origin.</p>
     </div>
+    </fieldset>
+    <p id="media-status" role="status"></p>
+      <button type="button" id="voice">Dictate a claim</button>
+      <p>Your browser may send dictated audio to its speech service.</p>
+      <button type="button" id="clean">Remove forwarding labels</button>
     <button id="search-button">Search sources</button>
   </form>
   <details id="history">

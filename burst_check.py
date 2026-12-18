@@ -25,7 +25,7 @@ def main():
             response = client.get(path, base_url=ORIGIN)
             assert "Set-Cookie" not in response.headers and "public" in response.cache_control
         else:
-            response = client.post(path, data={"q":"demo"}, base_url=ORIGIN, headers={"Origin":ORIGIN})
+            response = client.post(path, data={"q":"demo", "ng_terms":"v1", "ng_search":"v1"}, base_url=ORIGIN, headers={"Origin":ORIGIN})
             assert "no-store" in response.cache_control
             if response.status_code == 429:
                 assert response.headers["Retry-After"]

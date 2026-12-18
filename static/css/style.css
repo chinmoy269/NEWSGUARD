@@ -58,3 +58,19 @@ footer a:first-child { margin-right:auto }
   .regular h2 { font-size:19px }
   .reading { margin:24px auto }
 }
+
+.photo[hidden], #enable-media[hidden] { display:none }
+.consent-bar, .choice-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+.consent-bar { justify-content:space-between; padding:10px 0; font-size:14px; color:var(--muted) }
+.consent-bar button { color:var(--accent); background:none; padding:4px 0; border:none; text-decoration:underline; text-underline-offset:3px }
+#choices { color:var(--ink); background:#181818; width:min(570px,94%); max-height:90dvh; padding:clamp(16px,4vw,28px); border:1px solid #555; border-radius:8px; font-size:15px }
+#choices::backdrop { background:rgb(0 0 0 / 72%) }
+#choices label { display:flex; align-items:flex-start; gap:12px; margin:14px 0; cursor:pointer }
+#choices input { flex:none; width:19px; height:19px; margin:2px 0 0; accent-color:var(--accent) }
+#choices p { color:var(--muted); font-size:14px }
+#choices .policy-links { margin:-6px 0 0 31px }
+#choices h3 { border-top:1px solid var(--line); padding-top:16px }
+#choices #choice-error { color:#ffcb78 }
+#choice-save { color:#111; background:var(--accent); border-color:var(--accent) }
+#media-tools { min-width:0; padding:0; margin:0; border:none }
+#media-tools:disabled { display:none }

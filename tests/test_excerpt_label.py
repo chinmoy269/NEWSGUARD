@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from app import app
+from permission_fixture import opted_in
 from services.story_summary import Rejected
 
 
@@ -13,7 +14,7 @@ class LabelTests(unittest.TestCase):
     def test_rejection_label(self, discover, read, generate):
         discover.return_value = ([dict(host="example.org", url="https://example.org/report",
                                        title="River bridge", date="", publisher="Daily")], [])
-        client = app.test_client()
+        client = opted_in(app)
         data = {"query": "Why did the River bridge close?"}
         html = client.post("/detect", data=data).get_data(as_text=True)
         self.assertIn("Source excerpts", html)
@@ -31,7 +32,7 @@ class LabelTests(unittest.TestCase):
         check.return_value = dict(summary_basis="Gemini answer", sources=sources, claims=[],
                                   summary_parts=[dict(text="The library reopened.", refs=[1,2,4])])
         from bs4 import BeautifulSoup
-        html = app.test_client().post("/detect", data={"query":"library"}).data
+        html = opted_in(app).post("/detect", data={"query":"library"}).data
         box = BeautifulSoup(html, "html.parser").select_one('[aria-labelledby="summary"]')
         self.assertEqual(box.select_one('a[href="#source-1"]').get_text(strip=True), "[1]")
         self.assertEqual(box.select_one('a[href="#source-2"]').get_text(strip=True), "[2]")
