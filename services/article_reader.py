@@ -17,6 +17,8 @@ REDIRECTS = {301, 302, 303, 307, 308}
 def read_article_page(url, *, allow_redirects=True):
     """Connect only to a checked public IP, including after redirects."""
     for _ in range(4):
+        if len(url) > 4096 or any(ord(c) < 33 or c == chr(92) for c in url):
+            raise ValueError("Use a valid public article link.")
         parts = urlsplit(url)
         if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
             raise ValueError("Enter a public HTTP or HTTPS article link.")
@@ -24,10 +26,14 @@ def read_article_page(url, *, allow_redirects=True):
         if port != (443 if parts.scheme == "https" else 80):
             raise ValueError("Use a standard article link or paste its headline.")
         host = parts.hostname.encode("idna").decode()
+        if "%" in host or host.rstrip(".").lower().endswith((".local", ".internal", ".localhost")):
+            raise ValueError("Use a public news article link.")
         try:
             addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
             ips = [ipaddress.ip_address(row[4][0]) for row in addresses]
-            if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
+            if not ips or any(not ip.is_global or ip.is_multicast or ip.is_reserved
+                              or (ip.version == 6 and (ip.ipv4_mapped or ip.sixtofour or ip.teredo))
+                              for ip in ips):
                 raise ValueError("Use a public news article link.")
             address = str(ips[0])
             if parts.scheme == "https":

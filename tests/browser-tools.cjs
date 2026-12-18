@@ -17,7 +17,7 @@ const document = {createElement:create, getElementById(id){
 const storage = new Map();
 const context = vm.createContext({document, window:{TextDecoderStream, fetch}, location:{hash:"#selection=River+bridge"},
     history:{replaceState(){}}, URL, URLSearchParams, TextDecoderStream, FormData:class {},
-    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+    sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     fetch:async()=>new Response('{"message":"Found","links":[]}\n{"html":"<section>Report</section>"}\n')
 });
 for (const script of ["check","detector-ocr","media"]) {

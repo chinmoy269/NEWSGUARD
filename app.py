@@ -1,3 +1,4 @@
+from services.security import configure
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from services.article_reader import article_preview
@@ -14,6 +15,7 @@ from time import monotonic
 app = Flask(__name__)
 app.config.update(MAX_CONTENT_LENGTH=512000, MAX_FORM_MEMORY_SIZE=512000)
 app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", "[::1]"]
+configure(app)
 _recent = deque()
 _quota_lock = Lock()
 
@@ -22,10 +24,7 @@ _quota_lock = Lock()
 def guard_local_checker():
     if request.method != "POST" or request.path not in {"/detect", "/api/detect", "/detect/stream"}:
         return
-    origin = request.headers.get("Origin")
-    if origin and origin.rstrip("/") != request.host_url.rstrip("/"):
-        return {"error": "Open the checker directly on this device.", "success": False}, 403
-    if not app.testing and request.remote_addr:
+    if not app.testing and not app.config["PRODUCTION"] and request.remote_addr:
         now = monotonic()
         with _quota_lock:
             while _recent and now - _recent[0] >= 60:
@@ -38,13 +37,9 @@ def guard_local_checker():
 app.add_url_rule("/detect/stream", view_func=stream_report, methods=["POST"])
 
 
-@app.after_request
-def private_checks(response):
-    if request.path in ("/detect", "/api/detect", "/detect/stream"):
-        response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    return response
+@app.get("/healthz")
+def health():
+    return {"status": "ok"}
 
 
 @app.route("/")
@@ -56,31 +51,14 @@ def home():
     ).strip()
 
 
+    if category not in {"general", "world", "business", "technology", "sports",
+                        "entertainment", "science", "health"}:
+        return "Unknown category", 400
     try:
-
-        # get_top_headlines() already returns a LIST of articles
-        # (not a dict with an "articles" key), so use it directly.
-        news = get_top_headlines(
-            category
-        )
-
-        if not news:
-
-            print(
-                "News API Error: no articles returned for category:",
-                category
-            )
-
-
-    except Exception as e:
-
-        print(
-            "News API Error:",
-            e
-        )
-
+        news = get_top_headlines(category)
+    except Exception:
+        app.logger.warning("Headlines unavailable")
         news = []
-
 
     return render_template(
         "index.html",
@@ -93,15 +71,17 @@ def home():
 # SEARCH NEWS
 # ==================================================
 
-@app.route("/search")
+@app.route("/search", methods=["GET", "POST"])
 def search():
 
-    query = request.args.get(
+    query = (request.form if request.method == "POST" else request.args).get(
         "q",
         ""
     ).strip()
 
 
+    if len(query) > 500:
+        return "Search too long", 400
     if not query:
         return redirect(url_for("home"))
 
@@ -111,8 +91,8 @@ def search():
     try:
         news, notices = discover([query[:500]], search_google_news_rss)
     except (OSError, ValueError) as exc:
-        news, notices = [], [str(exc)]
-    return render_template("index.html", news=news, category="search", notices=notices)
+        news, notices = [], ["Search is unavailable. Please retry shortly."]
+    return render_template("index.html", news=news, search_term=query, category="search", notices=notices)
 
 
 # ==================================================
@@ -201,6 +181,10 @@ def news_details():
         ).strip()
 
 
+    if any(len(field) > 4096 for field in (url, source_url, image, title, source)):
+        return "Article details too long", 400
+    if max(len(text), len(content)) > 50000:
+        return "Excerpt too long", 400
     content = article_preview(url, max((content, text), key=len))
     return render_template(
         "news.html",
@@ -210,7 +194,7 @@ def news_details():
         source=source,
         source_url=source_url,
         url=url,
-        published=request.values.get('published', ''),
+        published=(request.form if request.method == 'POST' else request.args).get('published', '')[:100],
         image=image
     )
 
@@ -234,10 +218,15 @@ def detect():
 
 @app.post("/api/detect")
 def api_detect():
-    data = request.get_json(silent=True)
+    try:
+        data = request.get_json(silent=True)
+    except (RecursionError, ValueError):
+        return {"success": False, "error": "Invalid JSON."}, 400
     if not isinstance(data, dict):
         return {"success": False, "error": "Send a JSON object."}, 400
     fields = ("query", "title", "text", "article_url")
+    if set(data) - set(fields):
+        return {"success": False, "error": "Unexpected input."}, 400
     if any(key in data and not isinstance(data[key], str) for key in fields):
         return {"success": False, "error": "Input fields must contain text."}, 400
     query = (data.get("query", "").strip() or
@@ -276,4 +265,6 @@ def terms():
 
 
 if __name__ == "__main__":
+    if app.config["PRODUCTION"]:
+        raise RuntimeError("Use the production WSGI service.")
     app.run(host='127.0.0.1', port=5050, debug=False)

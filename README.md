@@ -1,10 +1,12 @@
 # NewsGuard
 
+See [Deployment and security review](DEPLOYMENT.md) for the production configuration, required checks and outstanding capacity validation. The local defaults below do not expose a public listener.
+
 ## Evidence and reports
 
 The checker normalises tracking URLs, ranks government and fact-check domains when relevant, broadens forwarded-message searches and groups likely copies using five-word sequences. The distinct domain count excludes probable copies. Domain labels do not establish editorial independence. Publication dates are shown in UTC when parseable. The headline comparison uses only the submitted body and is separate from external evidence. Some paraphrases, direct opposites, dates and totals are recognised. English, Bengali and Hindi equivalence rules cover selected school and transport examples. Broad translation and image provenance still require review.
 
-The browser streams initial links and the completed report from POST /detect/stream. Standard POST /detect and JSON /api/detect remain available. Coverage counts sampled supported claims only. Save a query explicitly to keep it in this browser. Prepare follow-up adds prior topic keywords for review. Print or save PDF expands source passages. Use the browser print dialog to select a PDF destination.
+The browser streams initial links and the completed report from POST /detect/stream. Standard POST /detect and JSON /api/detect remain available. Coverage counts sampled supported claims only. Save a query explicitly to keep it in this tab. Prepare follow-up adds prior topic keywords for review. Print or save PDF expands source passages. Use the browser print dialog to select a PDF destination.
 
 ## Media and extension
 
@@ -16,7 +18,7 @@ The optional Manifest V3 extension is in extension/. Load it as an unpacked exte
 
 The default passage index uses weighted term overlap and requires no model download. To use multilingual embeddings install requirements-models.txt in a dedicated virtual environment. Set NEWSGUARD_EMBEDDINGS to an existing local Sentence Transformers model folder. Optionally set NEWSGUARD_NLI to a local safetensors sequence classifier whose labels include entailment and contradiction. Models must be trusted, pre-downloaded and compatible with Transformers. Related passages can influence summary ranking. Model hints never set evidence labels. No neural model files ship with this build.
 
-Set NEWSGUARD_DISK_CACHE=1 to cache up to 48 direct publisher reads in instance/pages.sqlite across restarts. Expired entries are purged on subsequent use. Default is off. The server accepts loopback hosts, checks POST origins and limits checker submissions to 60 per minute per process with three simultaneous streamed jobs. Keep this build local. Public hosting still requires authentication, production serving and shared quota enforcement.
+Set NEWSGUARD_DISK_CACHE=1 to cache up to 48 direct publisher reads in instance/pages.sqlite across restarts. Expired entries are purged on subsequent use. Default is off. The server accepts loopback hosts, checks POST origins and limits checker submissions to 60 per minute per process with three simultaneous streamed jobs. Keep this development mode local. The separate production entry point requires the HTTPS gateway described in DEPLOYMENT.md.
 
 Run python -m unittest discover -s tests, node tests/browser-tools.cjs and python benchmark.py from this folder in the activated environment. Benchmark cases are synthetic and cannot measure live news accuracy. The Node smoke test uses simulated controls and network responses.
 
@@ -139,7 +141,7 @@ NewsGuard scans the submission for statement-like sentences using English and Be
 
 For simple English present-tense IPL captain questions without a season, NewsGuard first tries the official team listing. A readable captain field yields a cited answer without a model call. Other searches follow the usual workflow. A listing may lag an announcement and does not establish a future appointment.
 
-Both checker routes use Tavily instead of GNews. A lookup sends at most two basic general-web queries, prioritizing distinct statements or regional name variants. Each query costs one credit and requests up to eight pages with extracted text. Successful responses are reused within ten-minute windows. The server checks Tavily account usage before each uncached search and stops for unknown plans, missing budget data, reported pay-as-you-go allowances or exhausted credits. Keep billing disabled at the provider. A usage check cannot reserve credits against other apps sharing the account.
+Both checker routes use Tavily instead of GNews. A lookup sends at most two basic general-web queries, prioritizing distinct statements or regional name variants. Each query costs one credit and requests up to eight pages with extracted text. Local responses are reused within ten-minute windows. The server checks Tavily account usage before each uncached search and stops for unknown plans, missing budget data, reported pay-as-you-go allowances or exhausted credits. Keep billing disabled at the provider. A usage check cannot reserve credits against other apps sharing the account.
 
 Checker ranking allows common plural and joined-word variants, prioritizes dates and explanations, and separates some related events such as trailer premieres. Explicit release or launch date queries can use the second basic Tavily search for official announcements. Search terms do not establish source authority. These heuristics may miss alternative wording and regional dates. When the model abstains, cited passages remain labelled unconfirmed.
 
@@ -185,7 +187,7 @@ If a user instead submits three statements and two are supported, the ring repre
 
 The summary service pools up to four relevant sentences per readable report. It selects up to 16 ranked passages and sends up to 800 characters of the user's input to the model. Publisher metadata can inform generation. Summary citation links display numbers. The separate sources section identifies publishers.
 
-Summary selection filters conflicting explicit years and caps selected passage records at approximately 4,200 characters. Generation checks common English and Bengali day/month pairs, explicit negation, literal opposites and some Latin-script names. Gemini uses a constrained output schema. These heuristic checks can reject valid paraphrases or miss semantic conflicts. Rejected answers fall back to excerpts. Up to 32 successful answers are cached in memory by prompt and evidence in ten-minute windows.
+Summary selection filters conflicting explicit years and caps selected passage records at approximately 4,200 characters. Generation checks common English and Bengali day/month pairs, explicit negation, literal opposites and some Latin-script names. Gemini uses a constrained output schema. These heuristic checks can reject valid paraphrases or miss semantic conflicts. Rejected answers fall back to excerpts. In local mode up to 32 successful answers are cached in memory by prompt and evidence in ten-minute windows.
 
 The checker prioritizes different publishers, attempts a second batch when evidence is sparse, and filters common explicit season, date and place mismatches. Some recurring-event questions ask for a date. Literal opposing reports or competing dates in otherwise identical wording are shown together. The Gemini model can indicate missing evidence, ambiguity or conflict. Generation uses a smaller context and a 45-second read timeout. These are limited language rules and can miss context or ask for unnecessary clarification. Neither the model nor the claim count guarantees truth.
 
@@ -222,7 +224,7 @@ Send a JSON object with string fields. Blank input, a non-string input field or 
 ## Credentials and privacy
 
 - Flask reads local environment settings through python-dotenv. GNews uses the apikey query parameter, Tavily uses an Authorization bearer header and Gemini uses the x-goog-api-key header. Keep keys out of commits, screenshots and logs, including full request URLs.
-- The local routes have no user authentication. Keep the development server on localhost. A public deployment would need access controls, request limits, quota protection and a production server.
+- The local routes have no user authentication. Keep the development server on localhost. Production supports anonymous visitors. Add an identity gateway for a members-only deployment.
 - The article reader limits schemes and ports, rejects embedded credentials and non-public destinations, and connects to a checked IP. It checks redirect destinations again and verifies the original HTTPS hostname.
 - Searches send terms to external providers. Opening articles contacts publishers. OCR downloads external resources. Gemini receives selected text when enabled. Remove sensitive details before submission.
 - Cached results are process-local. Restarting clears in-memory entries. Optional SQLite entries and saved browser queries persist. A local restart cannot remove data already sent to providers.

@@ -71,7 +71,7 @@
       <p class="meta">[{{ loop.index }}] {{ item.publisher }} · {{ item.date|news_date or 'Date unavailable' }}</p>
       {% if item.domain %}<small>{{ item.category }} · {{ item.domain }}</small>{% endif %}
       {% if item.duplicate_of %}<p>Likely copy of <a href="#source-{{ item.duplicate_of }}">[{{ item.duplicate_of }}]</a>. Excluded from the summary.</p>{% endif %}
-      <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
+      <h3><a href="{{ item.url if item.url is string and item.url.startswith(('https://','http://')) else '#' }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
       <p>{{ item.reason|replace('Tavily page text', 'Page text') }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
       {% if item.summary_quotes %}<details><summary>Passages used in the summary</summary>
         {% for line in item.summary_quotes %}<blockquote dir="auto">{{ line }}</blockquote>{% endfor %}

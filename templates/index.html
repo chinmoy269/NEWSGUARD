@@ -5,12 +5,12 @@
   <a href="/?category={{ topic }}" {% if category == topic %}aria-current="page"{% endif %}>{{ 'Top stories' if topic == 'general' else topic|capitalize }}</a>
 {% endfor %}
 </nav>
-<h1 id="latest">{% if category == 'search' %}Results for “{{ request.args.get('q') }}”{% elif category == 'general' %}Latest headlines{% else %}{{ category|capitalize }}{% endif %}</h1>
+<h1 id="latest">{% if category == 'search' %}Results for “{{ search_term|default('') }}”{% elif category == 'general' %}Latest headlines{% else %}{{ category|capitalize }}{% endif %}</h1>
 {% macro story(a, style) %}
 {% set publisher = a.source or {} %}
 <article class="story {{ style }}">
   {% if a.image and a.image.startswith(('https://','http://')) %}
-  <img class="photo" src="{{ a.image }}" alt="" onerror="this.remove()" loading="lazy">
+  <img class="photo" src="{{ a.image }}" alt="" loading="lazy">
   {% endif %}
   <div>
     <p class="meta">{{ publisher.name or 'Publisher unavailable' }}{% if a.publishedAt %} · {{ a.publishedAt|news_date }}{% endif %}</p>

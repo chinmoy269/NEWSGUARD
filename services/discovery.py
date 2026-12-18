@@ -68,9 +68,9 @@ def bn(s):
     return bool(re.search(r"[\u0980-\u09ff]", s))
 
 
-@lru_cache(maxsize=96)
+@lru_cache(maxsize=0 if os.getenv("NEWSGUARD_PRODUCTION") == "1" else 96)
 def gnews(query, language, bucket, worldwide=False):
-    response = requests.get(api.GNEWS_BASE_URL + "/search", timeout=6, params={
+    response = requests.get(api.GNEWS_BASE_URL + "/search", timeout=6, allow_redirects=False, params={
         "q": query, "lang": language, "country": None if worldwide else "in", "max": 10,
         "sortby": "publishedAt", "apikey": api.GNEWS_API_KEY})
     if response.status_code == 403:
@@ -81,7 +81,7 @@ def gnews(query, language, bucket, worldwide=False):
     return response.json()["articles"]
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=0 if os.getenv("NEWSGUARD_PRODUCTION") == "1" else 8)
 def feed(url, bucket):
     # Operator-configured, trusted RSS 2.0 endpoints only.
     with requests.get(url, timeout=5, stream=True, allow_redirects=False) as response:

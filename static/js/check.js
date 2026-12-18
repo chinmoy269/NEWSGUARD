@@ -17,15 +17,16 @@ function setInput(text) {
 const historyKey = "newsguard.searches.v1";
 function savedQueries(action) {
     try {
-        let entries = JSON.parse(localStorage.getItem(historyKey) || "[]");
+        let entries = JSON.parse(sessionStorage.getItem(historyKey) || "[]");
         const text = byId("query").value.trim();
         if (action === "save" && text) {
             entries = [text, ...entries.filter(x => x !== text)].slice(0, 15);
-            localStorage.setItem(historyKey, JSON.stringify(entries));
+            sessionStorage.setItem(historyKey, JSON.stringify(entries));
         }
         if (action === "clear") {
             entries = [];
-            localStorage.removeItem(historyKey);
+            sessionStorage.removeItem(historyKey);
+            window.localStorage?.removeItem(historyKey);
         }
         byId("saved").replaceChildren();
         for (const entry of entries) {
@@ -87,7 +88,10 @@ if (window.TextDecoderStream && window.fetch) {
         progressBox.textContent = "Searching for reports…";
         try {
             const response = await fetch("/detect/stream", {method:"POST", body:new FormData(e.target)});
-            if (!response.ok) throw new Error((await response.json()).error);
+            if (!response.ok) {
+                const info = await response.json().catch(() => ({}));
+                throw new Error(info.error || "Busy or unavailable. Please retry shortly.");
+            }
             const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
             let pending = "";
             while (true) {

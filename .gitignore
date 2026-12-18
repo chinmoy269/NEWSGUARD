@@ -21,3 +21,12 @@ data/True.csv
 # Flask / logs
 instance/
 *.log
+
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.sock
+ci.crt

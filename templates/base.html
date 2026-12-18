@@ -6,13 +6,14 @@
   <title>{% block title %}News{% endblock %} | NewsGuard</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/style.css">
+  <script src="/static/js/images.js" defer></script>
 </head>
 <body>
 <header class="mast">
   <nav class="wrap" aria-label="Main">
     <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="30" height="30">NewsGuard</a>
-    <form action="/search" role="search">
-      <input name="q" type="search" required aria-label="Search news" placeholder="Search news" value="{{ request.args.get('q','') }}">
+    <form action="/search" method="post" autocomplete="off" role="search">
+      <input name="q" type="search" maxlength="500" required aria-label="Search news" placeholder="Search news" value="{{ search_term|default('') }}">
       <button>Search</button>
     </form>
     <a class="check" href="/detect">Check sources</a>

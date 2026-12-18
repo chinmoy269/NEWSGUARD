@@ -16,6 +16,8 @@ _budget = {}
 
 
 def budget_snapshot():
+    if os.getenv("NEWSGUARD_PRODUCTION") == "1":
+        return {}
     if time.time() - _budget.get("checked", 0) < 600:
         return _budget.copy()
     return None
@@ -111,7 +113,7 @@ def normalize(row):
                 extracted=list(dict.fromkeys(paragraphs))[:100], provider="Tavily")
 
 
-@lru_cache(maxsize=48)
+@lru_cache(maxsize=0 if os.getenv("NEWSGUARD_PRODUCTION") == "1" else 48)
 def cached(key, query, bucket):
     check_budget(request("usage", key))
     response = request("search", key, dict(
@@ -132,8 +134,12 @@ def search(queries):
     for query in list(dict.fromkeys(queries))[:2]:
         try:
             # Serialize budget checks and duplicate cache misses within the local process.
-            with LOCK:
+            if not LOCK.acquire(timeout=2):
+                raise Unavailable("Search provider busy. Please retry later.")
+            try:
                 rows.extend(cached(key, query, int(time.time() // 600)))
+            finally:
+                LOCK.release()
         except Unavailable as exc:
             notices.append(str(exc))
             break

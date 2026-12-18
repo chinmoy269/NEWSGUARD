@@ -1,7 +1,7 @@
 """Stream initial links and the final server-rendered report in one request."""
 from concurrent.futures import ThreadPoolExecutor
 import json
-from queue import Queue
+from queue import Empty, Queue
 from threading import BoundedSemaphore
 
 from flask import Response, render_template, request, stream_with_context
@@ -32,12 +32,20 @@ def stream_report():
         finally:
             slots.release()
 
-    workers.submit(run)
+    try:
+        workers.submit(run)
+    except RuntimeError:
+        slots.release()
+        return {"error": "Temporarily unavailable."}, 503
 
     @stream_with_context
     def generate():
         while True:
-            event = queue.get()
+            try:
+                event = queue.get(timeout=90)
+            except Empty:
+                yield json.dumps({"error":"Search timed out. Try a shorter query."}) + "\n"
+                return
             if "result" in event:
                 event = dict(html=render_template("_report.html", result=event["result"], query=query))
             yield json.dumps(event) + "\n"

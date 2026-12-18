@@ -4,8 +4,10 @@
 <link rel="stylesheet" href="/static/css/findings.css">
 <section class="reading" id="checker">
   <h1>Check sources</h1>
-  <form id="lookup-form" class="panel" action="/detect" method="post">
+  <form id="lookup-form" class="panel" action="/detect" method="post" autocomplete="off">
+    {% if csrf %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endif %}
     <label for="query">Headline, article link, text or keywords</label>
+    <p>Search and AI providers may receive submitted text. Remove personal details and private links first.</p>
     <textarea id="query" name="query" rows="5" required maxlength="20000">{{ query }}</textarea>
     <label for="picture">Upload screenshot</label>
     <input id="picture" type="file" accept="image/png,image/jpeg,image/webp">
@@ -34,7 +36,7 @@
     <button id="search-button">Search sources</button>
   </form>
   <details id="history">
-    <summary>Saved searches on this device</summary>
+    <summary>Saved searches in this tab</summary>
     <button type="button" id="save">Save current query</button>
     <button type="button" id="clear">Clear saved queries</button>
     <ol id="saved"></ol>

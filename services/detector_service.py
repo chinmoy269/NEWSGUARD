@@ -3,6 +3,7 @@ import re
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+import os
 from functools import lru_cache
 from urllib.parse import urlsplit
 
@@ -84,7 +85,7 @@ def paragraphs(page):
     return list(dict.fromkeys(p.get_text(" ", strip=True) for p in root.select("p") if p.get_text(strip=True)))
 
 
-@lru_cache(maxsize=48)
+@lru_cache(maxsize=0 if os.getenv("NEWSGUARD_PRODUCTION") == "1" else 48)
 def read(url, bucket):
     cached = pages(url, bucket)
     if cached:
@@ -201,7 +202,7 @@ def check_news(value, progress=None):
             searches.insert(1, "fact check " + value[:200])
         items, warnings = discover(searches, search_google_news_rss, checker=True)
     except OSError as exc:
-        raise SearchUnavailable("News search is unavailable. Please try again later. " + str(exc)) from exc
+        raise SearchUnavailable("News search is unavailable. Please try again later.") from exc
     if progress:
         progress("Found " + str(len(items)) + " related links. Reading publisher pages.", items)
     sources = []
