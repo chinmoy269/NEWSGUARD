@@ -13,7 +13,8 @@ from services.retrieval import retrieve
 from services.story_summary import years
 from services.article_reader import ArticleUnavailable, read_article_page
 from services.ipl_roles import current_captain
-from services.story_summary import QUESTION, summarize, excerpts
+from services.story_summary import BREAK, QUESTION, summarize, excerpts
+from services.answers import age_subject, age_answer, explain_verdict, profile_birth, verification_request, verdict
 from services.discovery import discover, fold, terms
 from services.news_api import search_google_news_rss
 
@@ -28,7 +29,7 @@ CAUTION = re.compile(r'\b(false|hoax|rumou?r|fake|debunked|unconfirmed|satire|al
 
 
 def sentences(s):
-    return [p.strip() for p in re.split(r"[\r\n]+|(?<=[.!?])\s+|(?<=।)", s) if p.strip()]
+    return [p.strip() for p in BREAK.split(s) if p.strip()]
 
 
 def key(s):
@@ -36,6 +37,7 @@ def key(s):
     s = re.sub(r"\bwon't\b", "will not", s)
     s = re.sub(r"\b(is|are|was|were|has|have|had|did|does)n't\b", r"\1 not", s)
     s = s.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789"))
+    s = re.sub(r"\b0([1-9])(?=\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)", r"\1", s)
     return re.sub(r"\bbigg boss bengali\b", "bigg boss bangla", s)
 
 
@@ -88,7 +90,7 @@ def read(url, bucket):
     if cached:
         return cached
     page = read_article_page(url)
-    body = paragraphs(page)
+    body = profile_birth(page) + paragraphs(page)
     if url.startswith("https://www.jiostar.com/news/") and not body:
         body = [p.get_text(" ", strip=True) for p in page.select("p") if not p.find_parent(["footer", "nav"])]
     pages(url, bucket, body[:100])
@@ -113,9 +115,16 @@ def evidence(claim, title, body):
         return {}
     inverse = opposite(target)
     found = {}
+    body = [line for paragraph in body for line in sentences(paragraph)]
     for i, paragraph in enumerate(body):
         context = title + " " + " ".join(body[max(0, i-1):i+2])
-        cautious = CAUTION.search(context)
+        cautious = CAUTION.search(context) or re.search(
+            r"\b(?:denied|incorrect|not true|a myth|fictional|retracted|disputed)\b", context, re.I)
+        if key(paragraph) == target and i+1 < len(body) and re.fullmatch(
+                r"(?:this|that|the claim|this claim|that claim) (?:is|was) (?:false|incorrect|not true|a myth)",
+                key(body[i+1])):
+            found["Contradicted"] = paragraph + " " + body[i+1]
+            continue
         for line in sentences(paragraph):
             value = key(line)
             if value in (f"the claim that {target} is false", f"false claim: {target}",
@@ -135,6 +144,10 @@ def check_news(value, progress=None):
     if not isinstance(value, str) or not value.strip() or len(value) > 20000:
         raise ValueError("Enter a headline, keywords, article link or up to 20,000 characters of text.")
     value = value.strip()
+    requested = verification_request(value)
+    if requested:
+        value = requested
+    person = age_subject(value)
     official = current_captain(value)
     if official:
         return official
@@ -171,7 +184,7 @@ def check_news(value, progress=None):
     parts = list(dict.fromkeys(p for p in sentences(value) if terms(p)))
     if not parts:
         raise ValueError("Enter a specific name, place or event.")
-    statements = [p for p in parts if statement(p)]
+    statements = [p for p in parts if statement(p) or (requested and not original)]
     pool = statements or parts
     chosen = pool if len(pool) <= 6 else [pool[i*(len(pool)-1)//5] for i in range(6)]
     if len(pool) > 6:
@@ -181,7 +194,12 @@ def check_news(value, progress=None):
         notes.append(f"Lines or sentences excluded from the claim count: {len(parts)-len(statements)}.")
     claims = [dict(text=p, refs=[], label="Unresolved") for p in chosen] if statements else []
     try:
-        items, warnings = discover(list(dict.fromkeys(chosen+[parts[0]])), search_google_news_rss, checker=True)
+        searches = list(dict.fromkeys(chosen+[parts[0]]))
+        if person:
+            searches.append(person + " date of birth born biography")
+        elif requested:
+            searches.insert(1, "fact check " + value[:200])
+        items, warnings = discover(searches, search_google_news_rss, checker=True)
     except OSError as exc:
         raise SearchUnavailable("News search is unavailable. Please try again later. " + str(exc)) from exc
     if progress:
@@ -196,7 +214,7 @@ def check_news(value, progress=None):
         # Check claims against publisher paragraphs. For questions the extracted
         # page text saves a second download when it contains useful passages.
         if not claims:
-            eligible = [a for a in eligible if a["url"] not in extracted
+            eligible = [a for a in eligible if person or a["url"] not in extracted
                         or not excerpts(value, [a], [extracted[a["url"]]])]
         # Give different publishers a chance before trying more from one site.
         first, rest, hosts = [], [], set()
@@ -236,6 +254,9 @@ def check_news(value, progress=None):
                     item["passages"].append(dict(claim=i, label=label, text=line))
             sources.append(item)
             raw = extracted.get(a["url"])
+            if person and body and raw:
+                bodies.append(body + raw)
+                continue
             if raw and (not body or (not item["passages"] and not excerpts(value, [item], [body]))):
                 item["reason"] = "Tavily page text · Summary only"
                 bodies.append(raw)
@@ -259,7 +280,18 @@ def check_news(value, progress=None):
         claim["label"] = label
     for suggestion in suggestions:
         sources[suggestion["number"]-1].setdefault("semantic", []).append(suggestion["text"])
-    digest = summarize(value, bool(claims), sources, bodies)
+    if person:
+        digest = age_answer(person, sources, bodies)
+    elif claims or original or requested:
+        digest = verdict(claims, sources)
+        if any(bodies) and not any(c["label"] in ("Mixed", "Contradicted") for c in claims):
+            explanation = summarize(value, True, sources, bodies)
+            if "previews" in explanation["summary_basis"]:
+                digest["summary_basis"] += " (previews only)"
+            elif not requested or any(c["refs"] for c in claims):
+                digest = explain_verdict(digest, explanation)
+    else:
+        digest = summarize(value, False, sources, bodies)
     domains = {s["domain"].removeprefix("www.") for s in sources
                if s["reason"] == "Article text checked" and not s.get("duplicate_of")}
     counts = {label: sum(c["label"] == label for c in claims)

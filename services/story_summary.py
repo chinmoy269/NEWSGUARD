@@ -10,7 +10,10 @@ import requests
 from services.discovery import fold, terms, overlap
 
 # Keep initials, common titles and decimals together.
-BREAK = re.compile(r"(?<!\b[A-Z]\.)(?<!Dr\.)(?<!Mr\.)(?<!Ms\.)(?<!Mrs\.)(?<=[.!?])\s+|(?<=।)\s*|\n+")
+BREAK = re.compile(
+    r"(?<!\b[A-Z]\.)(?<!Dr\.)(?<!Mr\.)(?<!Ms\.)(?<!Mrs\.)(?<![AaPp]\.[Mm]\.)"
+    r"(?<!\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.)"
+    r"(?<=[.!?])\s+|(?<=।)\s*|[\r\n]+")
 NOISE = re.compile(r"^(subscribe|read more|also read|sign up|advertisement|all rights reserved|আরও পড়ুন)\b|https?://", re.I)
 CONTEXT = re.compile(r"\b(denied|false|unconfirmed|alleged|reportedly|however|correction|rumour|rumor)\b|গুজব|অস্বীকার|মিথ্যা", re.I)
 
@@ -70,7 +73,11 @@ dates, season and place. Preserve uncertainty, attribution and negation.
 Publication dates are not event dates. Opinions cannot confirm events.
 Choose status answer, conflict (explain and cite both sides), clarify (ambiguous
 event), or insufficient (missing evidence). For the last two use no sentences.
-Keep simple answers brief. Expand detailed stories only as evidence permits.
+Lead with the requested fact, then explain why or how in one or two original sentences.
+For a news topic describe what happened, when, and why it matters only if reported.
+For verification explain which evidence supports or disputes the specific claim.
+Do not copy paragraphs or substitute a nearby fact. If the exact answer is absent,
+return insufficient. Keep simple answers brief.
 Never pad. Use 1 to {MAX_WORDS} words total, each sentence with
 supporting passage ids. Prefer primary sources. Cite the passage that explicitly names the person or fact, never a heading alone. Answer only the fact asked.
 Omit incidental rankings and superlatives. Historical records need an explicit
@@ -436,6 +443,25 @@ def incompatible(records, value=""):
     return ()
 
 
+def addresses_question(query, answer, evidence):
+    """Require the requested detail in both the answer and its citations."""
+    if not re.match(r"[a-z]", query, re.I):
+        return True
+    if re.search(r"^when\b|\b(?:release|launch|opening) date\b", query, re.I):
+        timing = r"\b(?:(?:19|20)\d{2}|\d{1,2}:\d\d|\d{1,2}\s*[ap]\.?m|(?:mon|tues|wednes|thurs|fri|satur|sun)day|jan(?:uary)?|feb(?:ruary)?|march|april|may|june|july|august|september|october|november|december)\b"
+        return bool(set(re.findall(timing, answer.lower())) & set(re.findall(timing, evidence.lower())))
+    if re.match(r"^how (?:many|much)\b", query, re.I):
+        return bool(re.search(r"\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten)\b", answer, re.I))
+    if re.match(r"^why\b", query, re.I):
+        cause = r"\b(?:because|due to|caused|causing|prompted|following|after|reason|for|led to|forced|triggered|delayed by|closed by)\b"
+        detail = set(terms(answer)) & set(terms(evidence)) - set(terms(query))
+        return bool(detail and re.search(cause, evidence, re.I))
+    if re.match(r"^who (?:won|wins)\b", query, re.I):
+        return all(re.search(r"\b(?:won|winner|wins|awarded to|took home|beat|defeated)\b", s, re.I)
+                   for s in (answer, evidence))
+    return True
+
+
 def summarize(value, has_claims, sources, bodies):
     records = excerpts(value, sources, bodies)
     question = bool(QUESTION.search(value))
@@ -459,7 +485,13 @@ def summarize(value, has_claims, sources, bodies):
                 raise ProviderError("Gemini is off. Add NEWSGUARD_GEMINI_KEY to .env and restart Flask.")
             prompt = value if len(value)<=800 else digest(list(lines(value)) or [value], set(terms(value)), 0)[:800]
             chunks = validate(generate(prompt, records), records)
+            if any(len(text.split()) > 15 and any(fold(text) in fold(r["text"]) for r in refs)
+                   for text, refs in chunks):
+                chunks = []
+                raise EvidenceGap("insufficient")
             scope = " ".join(r["text"] for _, refs in chunks for r in refs)
+            if question and not addresses_question(value, " ".join(t for t, _ in chunks), scope):
+                raise EvidenceGap("insufficient")
             if question and any(not place <= set(terms(scope)) for place in locations(value)):
                 chunks = []
                 note = "The cited passages do not establish the requested location. "
@@ -471,6 +503,7 @@ def summarize(value, has_claims, sources, bodies):
                 chunks = []
                 note = "The cited passages do not establish the requested date or season. "
         except EvidenceGap as exc:
+            chunks = []
             if str(exc) == "clarify":
                 problem = "Which event, date or edition do you mean?"
             else:
@@ -496,14 +529,17 @@ def summarize(value, has_claims, sources, bodies):
             chunks.extend((r["text"], [r]) for r in conflict)
     elif chunks:
         basis = "Gemini answer · Check the cited passages"
-    elif question and records and note.startswith("The passages"):
-        basis = note + "Related passages · Direct answer unconfirmed"
-        chunks = [(r["text"], [r]) for r in records[:2]]
+    elif records and note.startswith("The passages"):
+        basis = "Insufficient evidence · " + note
+        chunks = [("I couldn’t verify the specific answer from the available reports.", [])]
     elif question and records and note.startswith((
             "Only previews", "These passages", "The cited passages", "The passages")):
         basis = "Insufficient evidence · " + note.strip()
         chunks = [("I couldn’t confirm an answer from the available reporting. "
                    "The linked passages show what was reported.", records[:2])]
+    elif question and records and not addresses_question(value, records[0]["text"], records[0]["text"]):
+        basis = "Insufficient evidence · " + note
+        chunks = [("The reports mention the topic but don’t establish the answer.", [])]
     elif records:
         basis = note + "Related report excerpts · No generated answer"
         seen = set()
@@ -514,7 +550,7 @@ def summarize(value, has_claims, sources, bodies):
                 chunks.append((r["text"], [r]))
                 seen.add(fold(r["text"]))
                 remaining -= size
-            if remaining == 0 or (question and len(chunks) == 2):
+            if remaining == 0 or question:
                 break
     elif not question and (has_claims or len(list(lines(value)))>=2):
         basis = "Submitted story · Unverified"
