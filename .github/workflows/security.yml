@@ -21,6 +21,6 @@ jobs:
       - run: python -m pip install pip-audit && python -m pip_audit --strict --no-deps -r resolved.txt
       - name: Audit browser packages
         run: |
-          cd "$RUNNER_TEMP"
-          npm install --package-lock-only --ignore-scripts --no-audit tesseract.js@6.0.1 pdfjs-dist@4.10.38 @huggingface/transformers@3.5.2
+          cd deploy/browser
+          npm install --package-lock-only --ignore-scripts --no-audit
           npm audit --audit-level=moderate

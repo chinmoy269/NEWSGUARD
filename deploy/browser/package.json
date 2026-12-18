@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "dependencies": {
+    "tesseract.js": "6.0.1",
+    "pdfjs-dist": "4.10.38",
+    "@huggingface/transformers": "4.3.2"
+  },
+  "overrides": { "tar": ">8.0.1" }
+}
