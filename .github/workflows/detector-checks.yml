@@ -54,7 +54,8 @@ jobs:
           from pathlib import Path
           from unittest.mock import patch
           from werkzeug.serving import make_server
-          from playwright.sync_api import sync_playwright
+          from playwright.sync_api import sync_playwright, expect
+          import re
           from app import app
           from services.detector_service import check_news
           
@@ -109,7 +110,8 @@ jobs:
                   png = image_page.locator("canvas").screenshot()
                   page.locator("#query").fill("")
                   page.locator("#picture").set_input_files({"name":"news.png","mimeType":"image/png","buffer":png})
-                  page.wait_for_function("document.querySelector('#query').value.length > 0 && !document.querySelector('#picture').disabled", timeout=180000)
+                  expect(page.locator("#query")).to_have_value(re.compile(r".+"), timeout=180000)
+                  expect(page.locator("#picture")).to_be_enabled(timeout=10000)
                   extracted = page.locator("#query").input_value()
                   assert expected in extracted, (language, extracted, page.locator("#ocr-status").text_content())
                   report["ocr_"+language] = extracted

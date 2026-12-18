@@ -1,6 +1,7 @@
 """Read the IPL's live team listing for narrow present-tense role questions."""
 import re
 import time
+import os
 from functools import lru_cache
 
 from services.article_reader import ArticleUnavailable, read_article_page
@@ -14,7 +15,7 @@ TEAMS = {
 }
 
 
-@lru_cache(maxsize=20)
+@lru_cache(maxsize=0 if os.getenv("NEWSGUARD_PRODUCTION") == "1" else 20)
 def listing(team, url, bucket):
     page = read_article_page(url, allow_redirects=False)
     if not page.title or team.casefold() not in page.title.get_text(" ", strip=True).casefold():

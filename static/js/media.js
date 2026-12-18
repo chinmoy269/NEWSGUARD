@@ -104,7 +104,7 @@ transcribe.onclick = async () => {
     try {
         const context = new OfflineAudioContext(1, 16000, 16000);
         const audio = await context.decodeAudioData(await media.files[0].arrayBuffer());
-        const {pipeline} = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2");
+        const {pipeline} = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2");
         recognizer ||= await pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny", {dtype:"q8"});
         const output = await recognizer(audio.getChannelData(0).slice(0, 60*16000), {
             language:languages[byId("language").value], task:"transcribe", chunk_length_s:25, stride_length_s:4

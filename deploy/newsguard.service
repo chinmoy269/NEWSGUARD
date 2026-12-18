@@ -1,0 +1,23 @@
+[Unit]
+Description=NewsGuard WSGI
+After=network-online.target
+[Service]
+User=newsguard
+Group=www-data
+WorkingDirectory=/opt/newsguard
+RuntimeDirectory=newsguard
+RuntimeDirectoryMode=0750
+EnvironmentFile=/etc/newsguard.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/newsguard/venv/bin/gunicorn --bind unix:/run/newsguard/app.sock --umask 007 --workers 4 --threads 8 --timeout 120 --graceful-timeout 30 --max-requests 3000 --max-requests-jitter 300 --limit-request-line 4096 --limit-request-fields 40 wsgi:app
+Restart=on-failure
+RestartSec=3
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+PrivateDevices=true
+RestrictSUIDSGID=true
+TasksMax=384
+[Install]
+WantedBy=multi-user.target

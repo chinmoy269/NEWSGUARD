@@ -1,4 +1,5 @@
 import os
+from threading import Lock
 from functools import lru_cache
 import re
 import time
@@ -26,7 +27,8 @@ from dotenv import load_dotenv
 # LOAD ENVIRONMENT VARIABLES
 # ============================================================
 
-load_dotenv()
+if os.getenv("NEWSGUARD_PRODUCTION") != "1":
+    load_dotenv()
 
 GNEWS_API_KEY = os.getenv("GNEWS_API_KEY")
 
@@ -69,6 +71,9 @@ HEADERS = {
 GNEWS_CACHE_TTL_SECONDS = 600  # 10 minutes
 
 _gnews_cache = {}
+_feed_locks = {name: Lock() for name in
+               "general world business technology sports entertainment science health".split()}
+_other_lock = Lock()
 
 
 def _cache_get(cache_key):
@@ -587,7 +592,13 @@ def normalize_article(row):
     return article
 
 
-def get_top_headlines(
+def get_top_headlines(category="general"):
+    # Coalesce concurrent refreshes for each public category.
+    with _feed_locks.get(category, _other_lock):
+        return _fetch_headlines(category)
+
+
+def _fetch_headlines(
     category="general"
 ):
     """
@@ -640,7 +651,7 @@ def get_top_headlines(
         try:
             response = requests.get(
                 url, params={**params, "page": page},
-                headers=HEADERS, timeout=REQUEST_TIMEOUT
+                headers=HEADERS, timeout=REQUEST_TIMEOUT, allow_redirects=False
             )
             if response.status_code != 200:
                 break
@@ -1346,7 +1357,7 @@ def search_google_news_rss(query, max_results=8, *, for_detector=False):
     return _rss(query, int(time.time() // 600), max_results, for_detector=for_detector)
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=0 if os.getenv("NEWSGUARD_PRODUCTION") == "1" else 128)
 def _rss(
     query, bucket,
     max_results=8,
@@ -1384,7 +1395,7 @@ def _rss(
         response = requests.get(
             url,
             headers=HEADERS,
-            timeout=6
+            timeout=6, allow_redirects=False
         )
 
         print(
