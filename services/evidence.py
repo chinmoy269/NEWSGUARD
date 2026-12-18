@@ -69,6 +69,8 @@ def paraphrase(s):
     for pattern, replacement in (
         (r"\b(?:cancelled|canceled|called off)\b", "cancelled"),
         (r"\b(?:postponed|put off)\b", "postponed"),
+        # Limit this equivalence to scheduled activities, not delays in transit.
+        (r"\bdelayed(?= (?:the )?(?:voting|vote|election|meeting|hearing|exams?)\b)", "postponed"),
         (r"\b(?:will begin|will start)\b", "will start"),
         (r"\b(?:shut down|closed down)\b", "closed down"),
     ):
