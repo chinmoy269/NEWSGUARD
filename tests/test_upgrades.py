@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from pathlib import Path
 from app import app
+from permission_fixture import opted_in
 from services import cache, detector_service as detector, evidence, retrieval
 from services.discovery import discover
 
@@ -38,12 +39,12 @@ class Upgrades(unittest.TestCase):
     @patch("services.detector_service.discover", return_value=([row(1)], []))
     @patch("services.detector_service.read", return_value=["Kolkata schools are open."])
     def test_stream(self, read, lookup):
-        response = app.test_client().post("/detect/stream", data={"query":"कोलकाता स्कूल बंद हैं।"})
+        response = opted_in(app).post("/detect/stream", data={"query":"कोलकाता स्कूल बंद हैं।"})
         events = list(map(json.loads, response.data.splitlines()))
         self.assertEqual(len(events[0]["links"]), 1)
         self.assertIn("Contradicted", events[-1]["html"])
         self.assertIn("no-store", response.headers["Cache-Control"])
-        self.assertEqual(app.test_client().post("/detect/stream").status_code, 400)
+        self.assertEqual(opted_in(app).post("/detect/stream").status_code, 400)
 
     def test_cache(self):
         with TemporaryDirectory() as tmp, patch.object(cache,"__file__",str(Path(tmp)/"services"/"cache.py")):
@@ -76,7 +77,7 @@ class Upgrades(unittest.TestCase):
 
 
     def test_cross_origin(self):
-        client = app.test_client()
+        client = opted_in(app)
         response = client.post("/api/detect", json={"query":"News"}, headers={"Origin":"https://other.example"})
         self.assertEqual(response.status_code, 403)
 
@@ -84,7 +85,7 @@ class Upgrades(unittest.TestCase):
         from collections import deque
         from time import monotonic
         with patch("app._recent", deque([monotonic()]*60)), patch.dict(app.config, TESTING=False):
-            self.assertEqual(app.test_client().post("/detect/stream",data={"query":"News"}).status_code, 429)
+            self.assertEqual(opted_in(app).post("/detect/stream",data={"query":"News"}).status_code, 429)
 
     def test_sparse(self):
         sample = [{"reason":"Article text checked"}, {"reason":"Headline only"}]

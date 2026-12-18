@@ -462,7 +462,7 @@ def addresses_question(query, answer, evidence):
     return True
 
 
-def summarize(value, has_claims, sources, bodies):
+def summarize(value, has_claims, sources, bodies, *, allow_ai=True):
     records = excerpts(value, sources, bodies)
     question = bool(QUESTION.search(value))
     chunks = []
@@ -479,7 +479,9 @@ def summarize(value, has_claims, sources, bodies):
             HEDGE.search(r["text"] + " " + r["title"]) for r in records) and not HEDGE.search(value):
         note = "These passages discuss possibilities or opinions. They cannot confirm the premise. "
     conflict = incompatible(records, value)
-    if records and not conflict and not note and not problem:
+    if not allow_ai and records and not note:
+        note = "AI summaries are off. "
+    if allow_ai and records and not conflict and not note and not problem:
         try:
             if not os.getenv("NEWSGUARD_GEMINI_KEY", "").strip():
                 raise ProviderError("Gemini is off. Add NEWSGUARD_GEMINI_KEY to .env and restart Flask.")

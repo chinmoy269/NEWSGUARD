@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from app import app
+from permission_fixture import opted_in
 from services.story_summary import summarize
 
 
@@ -25,7 +26,7 @@ class SummaryTests(unittest.TestCase):
         discover.return_value = ([dict(title="বিগ বস বাংলা ফিরছে", host="example.org",
                                        publisher="Daily", date="", url="https://example.org/story")], [])
         read.return_value = ["বিগ বস বাংলা ফিরছে। প্রথম পর্ব রবিবার রাত আটটায় দেখানো হবে।"]
-        client = app.test_client()
+        client = opted_in(app)
         data = dict(query="Bigg Boss Bangla")
         result = client.post("/api/detect", json=data).json
         self.assertIn("রবিবার", result["summary"])

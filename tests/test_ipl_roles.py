@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from bs4 import BeautifulSoup
 from app import app
+from permission_fixture import opted_in
 from services.ipl_roles import current_captain, listing
 from services.story_summary import summarize
 
@@ -15,7 +16,7 @@ class RoleTests(TestCase):
         fetch.return_value = BeautifulSoup("<title>Kolkata Knight Riders</title>"
                                            "<p><b>Captain</b> Sample Player</p>", "html.parser")
         data = dict(query="IS HARDIK PANDYA KKR CAPTAIN")
-        result = app.test_client().post("/api/detect", json=data).json
+        result = opted_in(app).post("/api/detect", json=data).json
         self.assertIn("Sample Player", result["summary"])
         self.assertEqual(result["sources"][0]["summary_quotes"], ["Captain Sample Player"])
         self.assertTrue(current_captain("Is Sample Player the captain of KKR?")["summary"].startswith("Yes"))

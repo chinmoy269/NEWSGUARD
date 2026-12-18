@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from app import app
+from permission_fixture import opted_in
 
 
 def headline(title):
@@ -47,7 +48,7 @@ class DetectorTests(unittest.TestCase):
         self.assertEqual([c["text"] for c in result["claims"]], ["Kolkata Metro has opened."])
 
     def test_blank_search_returns_to_feed(self):
-        response = self.client.get("/search?q=%20%20")
+        response = self.client.post("/search", data={"q": "  "})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.location, "/")
 
@@ -57,7 +58,7 @@ class DetectorTests(unittest.TestCase):
     def test_search_keeps_valid_results_after_bad_rows(self, provider, rss):
         provider.return_value = [None, {"title": 42, "url": []},
                                  dict(headline("Metro timetable"), source="Daily", publishedAt=123)]
-        page = self.client.get("/search?q=Metro+timetable")
+        page = self.client.post("/search", data={"q": "Metro timetable"})
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Daily", page.data)
         self.assertIn(b"Read Article: Metro timetable", page.data)
@@ -77,7 +78,7 @@ class DetectorTests(unittest.TestCase):
                      patch("services.detector_service.read", return_value=[])):
             mock.start()
             self.addCleanup(mock.stop)
-        self.client = app.test_client()
+        self.client = opted_in(app)
 
     @patch("services.detector_service.search_google_news_rss")
     def test_get_only_opens_panel(self, lookup):
@@ -137,7 +138,7 @@ class DetectorTests(unittest.TestCase):
     def test_regional_search(self, lookup):
         title = "বিগ বস বাংলা ফিরছে"
         lookup.return_value = [headline(title), dict(headline("Bigg Boss Hindi"), url="https://example.org/b")]
-        page = self.client.get("/search?q=Bigg+Boss+Bengali")
+        page = self.client.post("/search", data={"q": "Bigg Boss Bengali"})
         self.assertIn(title.encode(), page.data)
         self.assertNotIn(b"Bigg Boss Hindi", page.data)
         self.assertIn("বিগ বস বাংলা", [c.args[0] for c in lookup.call_args_list])

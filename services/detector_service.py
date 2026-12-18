@@ -141,7 +141,7 @@ def evidence(claim, title, body):
     return found
 
 
-def check_news(value, progress=None):
+def check_news(value, progress=None, *, allow_ai=True):
     if not isinstance(value, str) or not value.strip() or len(value) > 20000:
         raise ValueError("Enter a headline, keywords, article link or up to 20,000 characters of text.")
     value = value.strip()
@@ -286,13 +286,13 @@ def check_news(value, progress=None):
     elif claims or original or requested:
         digest = verdict(claims, sources)
         if any(bodies) and not any(c["label"] in ("Mixed", "Contradicted") for c in claims):
-            explanation = summarize(value, True, sources, bodies)
+            explanation = summarize(value, True, sources, bodies, allow_ai=allow_ai)
             if "previews" in explanation["summary_basis"]:
                 digest["summary_basis"] += " (previews only)"
             elif not requested or any(c["refs"] for c in claims):
                 digest = explain_verdict(digest, explanation)
     else:
-        digest = summarize(value, False, sources, bodies)
+        digest = summarize(value, False, sources, bodies, allow_ai=allow_ai)
     domains = {s["domain"].removeprefix("www.") for s in sources
                if s["reason"] == "Article text checked" and not s.get("duplicate_of")}
     counts = {label: sum(c["label"] == label for c in claims)

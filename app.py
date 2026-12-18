@@ -2,7 +2,7 @@ from services.security import configure
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from services.article_reader import article_preview
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, g, redirect, render_template, request, url_for
 
 from services.detector_service import SearchUnavailable, check_news
 from services.news_api import get_top_headlines
@@ -71,10 +71,10 @@ def home():
 # SEARCH NEWS
 # ==================================================
 
-@app.route("/search", methods=["GET", "POST"])
+@app.post("/search")
 def search():
 
-    query = (request.form if request.method == "POST" else request.args).get(
+    query = request.form.get(
         "q",
         ""
     ).strip()
@@ -99,88 +99,12 @@ def search():
 # NEWS ARTICLE PAGE
 # ==================================================
 
-@app.route(
-    "/news",
-    methods=["GET", "POST"]
-)
+@app.post("/news")
 def news_details():
-
-    if request.method == "GET":
-
-        url = request.args.get(
-            "url",
-            ""
-        ).strip()
-
-        title = request.args.get(
-            "title",
-            ""
-        ).strip()
-
-        text = request.args.get(
-            "text",
-            ""
-        ).strip()
-
-        content = request.args.get(
-            "content",
-            ""
-        ).strip()
-
-        source = request.args.get(
-            "source",
-            ""
-        ).strip()
-
-        source_url = request.args.get(
-            "source_url",
-            ""
-        ).strip()
-
-        image = request.args.get(
-            "image",
-            ""
-        ).strip()
-
-
-    else:
-
-        url = request.form.get(
-            "url",
-            ""
-        ).strip()
-
-        title = request.form.get(
-            "title",
-            ""
-        ).strip()
-
-        image = request.form.get(
-            "image",
-            ""
-        ).strip()
-
-        text = request.form.get(
-            "text",
-            ""
-        ).strip()
-
-        content = request.form.get(
-            "content",
-            ""
-        ).strip()
-
-        source = request.form.get(
-            "source",
-            ""
-        ).strip()
-
-        source_url = request.form.get(
-            "source_url",
-            ""
-        ).strip()
-
-
+    url, title, image, text, content, source, source_url = (
+        request.form.get(key, "").strip()
+        for key in ("url", "title", "image", "text", "content", "source", "source_url")
+    )
     if any(len(field) > 4096 for field in (url, source_url, image, title, source)):
         return "Article details too long", 400
     if max(len(text), len(content)) > 50000:
@@ -194,7 +118,7 @@ def news_details():
         source=source,
         source_url=source_url,
         url=url,
-        published=(request.form if request.method == 'POST' else request.args).get('published', '')[:100],
+        published=request.form.get('published', '')[:100],
         image=image
     )
 
@@ -208,7 +132,7 @@ def detect():
     if request.method == "POST":
         query = request.form.get("query", "").strip()
         try:
-            result = check_news(query)
+            result = check_news(query, allow_ai=g.allow_ai)
         except ValueError as exc:
             error, status = str(exc), 400
         except SearchUnavailable as exc:
@@ -233,7 +157,7 @@ def api_detect():
              "\n".join(data.get(k, "") for k in ("title", "text")).strip() or
              data.get("article_url", "").strip())
     try:
-        return {"success": True, **check_news(query)}
+        return {"success": True, **check_news(query, allow_ai=g.allow_ai)}
     except ValueError as exc:
         return {"success": False, "error": str(exc)}, 400
     except SearchUnavailable as exc:

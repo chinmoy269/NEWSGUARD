@@ -123,11 +123,20 @@ byId("voice").onclick = () => {
         status.textContent = "Speech recognition is unavailable in this browser.";
         return;
     }
+    if (!window.confirm("Allow dictation now? Your browser may send audio to its speech service. Only the transcript you submit goes to NewsGuard.")) return;
     const session = new Speech();
     session.lang = byId("language").value;
+    const stop = () => {
+        session.onresult = null;
+        try { session.abort(); } catch {}
+    };
+    document.addEventListener("ng-revoke", stop, {once:true});
     session.onresult = e => insert(e.results[0][0].transcript);
     session.onerror = () => status.textContent = "No speech captured. Check microphone access.";
-    session.onend = () => byId("voice").disabled = false;
+    session.onend = () => {
+        document.removeEventListener("ng-revoke", stop);
+        byId("voice").disabled = false;
+    };
     session.start();
     byId("voice").disabled = true;
     status.textContent = "Listening…";

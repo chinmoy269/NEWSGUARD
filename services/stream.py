@@ -4,7 +4,7 @@ import json
 from queue import Empty, Queue
 from threading import BoundedSemaphore
 
-from flask import Response, render_template, request, stream_with_context
+from flask import g, Response, render_template, request, stream_with_context
 from services.detector_service import check_news, SearchUnavailable
 
 slots = BoundedSemaphore(3)
@@ -18,13 +18,14 @@ def stream_report():
     if not slots.acquire(blocking=False):
         return {"error": "All search slots are in use. Try again shortly."}, 429
     queue = Queue()
+    allow_ai = g.allow_ai
 
     def progress(message, items):
         queue.put(dict(message=message, links=[{k: a[k] for k in ("title", "url")} for a in items[:5]]))
 
     def run():
         try:
-            queue.put(dict(result=check_news(query, progress=progress)))
+            queue.put(dict(result=check_news(query, progress=progress, allow_ai=allow_ai)))
         except (ValueError, SearchUnavailable) as exc:
             queue.put(dict(error=str(exc)))
         except Exception:

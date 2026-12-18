@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 from app import app
+from permission_fixture import opted_in
 from services import tavily_search as t
 
 
@@ -22,7 +23,7 @@ def result(text=None, title="River bridge repairs"):
                            "NEWSGUARD_RSS": ""})
 class TavilyTests(unittest.TestCase):
     def setUp(self):
-        self.client = app.test_client()
+        self.client = opted_in(app)
         t.cached.cache_clear()
         self.addCleanup(t.cached.cache_clear)
         for name in ("services.discovery.gnews", "services.detector_service.search_google_news_rss",
@@ -64,7 +65,8 @@ class TavilyTests(unittest.TestCase):
         page = self.client.post("/detect", data=data).data
         self.assertIn(b"#source-1", page)
         self.assertIn(b"Page text", page)
-        self.assertNotIn(b"Tavily", page)
+        # The consent dialog identifies processors. The actual report must stay provider-neutral.
+        self.assertNotIn(b"Tavily", page.split(b'<div id="report">', 1)[1])
         self.assertNotIn(b"fake-test-key", page)
         self.assertEqual(request.call_count, 2)
         self.gnews.assert_not_called()
@@ -139,7 +141,7 @@ class TavilyTests(unittest.TestCase):
         self.assertEqual(r["summary_sources"], [1,2])
         self.assertEqual(request.call_args.args[2]["query"], "When do River bridge repairs start?")
         with patch("services.news_api.search_google_news_rss", return_value=[]), patch("services.news_api.GNEWS_API_KEY","test"):
-            self.assertEqual(self.client.get("/search?q=roads").status_code, 200)
+            self.assertEqual(self.client.post("/search", data={"q": "roads"}).status_code, 200)
         self.gnews.assert_called()
         self.assertEqual(request.call_count, 2)
 

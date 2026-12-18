@@ -28,7 +28,7 @@ jobs:
               for node in page.find_all(string=re.compile("Captain", re.I))[:3]:
                   print(repr(node.parent.parent.get_text(" ", strip=True)[:180]))
               raise ValueError("IPL listing unavailable")
-          html = app.test_client().post("/detect", data={"query": question}).get_data(as_text=True)
+          html = app.test_client().post("/detect", data={"query": question, "ng_terms":"v1", "ng_search":"v1"}).get_data(as_text=True)
           assert "Official team listing" in html and "#source-1" in html
           print("IPL live result", current_captain(question)["summary"])
           PY
@@ -84,12 +84,24 @@ jobs:
                   for path in ["/privacy", "/terms", "/static/favicon.svg"]:
                       assert page.request.get("http://127.0.0.1:5000" + path).ok
                   page.get_by_role("button", name="Read Article").first.click()
+                  expect(page.locator("#choices")).to_be_visible()
+                  expect(page.locator("#allow-ai")).not_to_be_checked()
+                  page.locator("#choice-decline").click()
+                  expect(page.locator("#latest")).to_be_visible()
+                  page.get_by_role("button", name="Read Article", exact=False).first.click()
+                  page.locator("#allow-terms").check()
+                  page.locator("#allow-search").check()
+                  page.locator("#choice-save").click()
                   assert page.get_by_role("link", name="Read full article").get_attribute("href") == news[0]["url"]
                   assert "01 Dec 2026" in page.locator("main").inner_text()
                   assert page.get_by_text("Original Source").count() == 1
                   assert page.get_by_text("Analyze Article").count() == 0
                   page.screenshot(path=str(out/"article.png"), full_page=True)
               page.get_by_role("link", name="Check sources").click()
+              expect(page.locator("#picture")).to_be_disabled()
+              page.locator("#enable-media").click()
+              page.locator("#allow-media").check()
+              page.locator("#choice-save").click()
               report["browser_form"] = "passed"
               for width in [1280, 390]:
                   page.set_viewport_size({"width":width,"height":900})
@@ -140,6 +152,13 @@ jobs:
                   page.get_by_role("button", name="Search sources").click()
                   page.get_by_text("News search is unavailable. Please try again later.").wait_for()
               report["edited_text_and_failure"] = "passed"
+              page.get_by_role("button", name="Privacy choices").click()
+              page.locator("#choice-decline").click()
+              expect(page.locator("#picture")).to_be_disabled()
+              page.locator("#query").fill("No consent")
+              page.get_by_role("button", name="Search sources").click()
+              expect(page.locator("#choices")).to_be_visible()
+              expect(page.locator("#allow-search")).not_to_be_checked()
               browser.close()
           server.shutdown()
           (out/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
