@@ -10,7 +10,7 @@
 {% set publisher = a.source or {} %}
 <article class="story {{ style }}">
   {% if a.image and a.image.startswith(('https://','http://')) %}
-  <img class="photo" hidden data-photo="{{ a.image }}" alt="" loading="lazy">
+  <img class="photo" referrerpolicy="no-referrer" src="{{ a.image }}" alt="" loading="lazy">
   {% endif %}
   <div>
     <p class="meta">{{ publisher.name or 'Publisher unavailable' }}{% if a.publishedAt %} · {{ a.publishedAt|news_date }}{% endif %}</p>

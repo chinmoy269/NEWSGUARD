@@ -2,7 +2,7 @@
     "use strict";
     const el = id => document.getElementById(id);
     const dialog = el("choices");
-    const names = ["terms", "search", "ai", "images", "media"];
+    const names = ["terms", "search", "ai", "media"];
     const key = "newsguard.permissions.v1";
     let allowed = {}, pending = null, persistent = true;
 
@@ -16,18 +16,11 @@
         const enabled = [];
         if (allowed.search && allowed.terms) enabled.push("searches");
         if (allowed.ai && allowed.search && allowed.terms) enabled.push("AI summaries");
-        if (allowed.images) enabled.push("images");
         if (allowed.media) enabled.push("media tools");
         el("choice-status").textContent = (enabled.length ?
             "Allowed in this tab: " + enabled.join(", ") + "." :
             "Browse headlines freely. We ask before sending a search.") +
             (persistent ? "" : " Storage unavailable. Choices apply to this page only.");
-        document.querySelectorAll("img[data-photo]").forEach(img => {
-            img.hidden = !allowed.images;
-            if (allowed.images) {
-                if (!img.hasAttribute("src")) img.src = img.dataset.photo;
-            } else img.removeAttribute("src");
-        });
         if (el("media-tools")) {
             el("media-tools").disabled = !allowed.media;
             el("enable-media").hidden = allowed.media;
