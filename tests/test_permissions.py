@@ -51,8 +51,11 @@ class PermissionTests(unittest.TestCase):
     def test_public_and_withdrawn(self):
         with patch("app.get_top_headlines",return_value=[dict(title="Demo",source={},image="https://example.org/img")]):
             page = self.client.get("/").data
-            self.assertIn(b'data-photo="https://example.org/img"',page)
-            self.assertNotIn(b' src="https://example.org/img"',page)
+            self.assertIn(b'referrerpolicy="no-referrer" src="https://example.org/img"',page)
+            self.assertNotIn(b"allow-images", page)
+            self.assertNotIn(b"data-photo",page)
+            preview = self.client.post("/news", data={**self.grant, "image":"https://example.org/img"})
+            self.assertIn(b'referrerpolicy="no-referrer" src="https://example.org/img"', preview.data)
         with patch("services.discovery.discover",return_value=([],[])) as discover:
             self.assertEqual(self.client.post("/search",data={**self.grant,"q":"demo"}).status_code,200)
             self.assertEqual(self.client.post("/search",data={"q":"demo"}).status_code,403)

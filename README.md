@@ -2,7 +2,7 @@
 
 ## Privacy choices
 
-Headlines and policy pages remain available without opting in. Use **Privacy choices** to opt in or withdraw in this tab. Search and article preview use POST. The browser attaches ng_terms=v1 and ng_search=v1 only after both choices are made. External AI is optional and requires ng_ai=v1. Publisher images and media downloads have separate controls. Dictation asks on each use. Saved searches have a separate clear button.
+Headlines and policy pages remain available without opting in. Use **Privacy choices** to opt in or withdraw in this tab. Search and article preview use POST. The browser attaches ng_terms=v1 and ng_search=v1 only after both choices are made. External AI is optional and requires ng_ai=v1. News photos load automatically from third-party hosts, which can see visitor IP addresses and browser information. Media tools remain optional. Dictation asks on each use. Saved searches have a separate clear button.
 
 For JSON clients, collect these choices from the person before submitting. Send X-NewsGuard-Terms and X-NewsGuard-Search with value v1. Send X-NewsGuard-AI with value v1 only on explicit opt-in. Production also requires the same-origin session and CSRF header. These are request flags, not proof of identity or a permanent consent record.
 
