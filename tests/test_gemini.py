@@ -16,7 +16,7 @@ class GeminiTests(unittest.TestCase):
     @patch("services.story_summary.requests.post")
     def test_success(self, post):
         post.return_value.status_code = 200
-        text = json.dumps(dict(status="answer", sentences=[dict(text="Cedar opens on 7 April.", ids=[1])]))
+        text = json.dumps(dict(status="answer", sentences=[dict(text="The opening of Cedar is scheduled for 7 April.", ids=[1])]))
         post.return_value.json.return_value = dict(candidates=[
             dict(finishReason="STOP", content=dict(parts=[dict(text=text)]))])
         result = self.ask()

@@ -87,6 +87,25 @@ class DetectorTests(unittest.TestCase):
         self.assertIn(b' id="picture"', response.data)
         lookup.assert_not_called()
 
+    def test_visible_media_controls_and_private_files(self):
+        from bs4 import BeautifulSoup
+        page = BeautifulSoup(self.client.get("/detect").data, "html.parser")
+        form = page.select_one("#lookup-form")
+        tools = form.select("button[data-file]")
+        self.assertEqual([b.get_text(strip=True) for b in tools], ["Image", "PDF", "Audio", "Video"])
+        for button in tools + form.select("#voice"):
+            self.assertEqual(button["type"], "button")
+            self.assertFalse(button.find_parent(["details", "fieldset"]))
+            self.assertFalse(button.has_attr("hidden"))
+        for button in tools:
+            file = form.find("input", id=button["data-file"])
+            self.assertEqual(file["type"], "file")
+            self.assertFalse(file.has_attr("name"))
+            self.assertTrue(file.find_parent("fieldset").has_attr("disabled"))
+        self.assertEqual(form.select_one("#audio")["accept"], "audio/*")
+        self.assertEqual(form.select_one("#pdf")["accept"], "application/pdf")
+        self.assertEqual(form.select_one("#search-button")["type"], "submit")
+
     def test_article_page(self):
         page = self.client.post("/news", data={"title": "Sample", "url": "https://example.org"})
         self.assertIn(b"Original Source", page.data)
@@ -96,7 +115,7 @@ class DetectorTests(unittest.TestCase):
     def test_form_and_legacy_api(self, lookup):
         lookup.return_value = [headline("Kolkata Metro timetable - Daily")] * 2
         page = self.client.post("/detect", data={"query": "Kolkata Metro timetable"})
-        self.assertIn(b"MATCH FOUND", page.data)
+        self.assertIn(b"Unverified", page.data)
         self.assertIn(b"Daily", page.data)
         result = self.client.post("/api/detect", json={"title": "Kolkata Metro timetable"}).json
         self.assertEqual(result["status"], "MATCH FOUND")

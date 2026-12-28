@@ -17,11 +17,19 @@ from services import news_api as api, tavily_search
 
 STOP = set("a an the is are was were of for in on at to and or with by from as it has have had this that news latest updates did does do who why which what when where how about please tell me whether খবর".split())
 ALIASES = (
-    ("bigg boss bangla", "বিগ বস বাংলা", "bigg boss bengali", "বিগবস বাংলা", "big boss bangla"),
-    ("sourav ganguly", "সৌরভ গঙ্গোপাধ্যায়", "sourav ganguli", "সৌরভ গাঙ্গুলি"),
+    ("bigg boss", "বিগ বস", "big boss", "বিগবস"), ("bangla", "বাংলা", "bengali"),
     ("kolkata", "কলকাতা", "calcutta", "কলকাতায়", "কলকাতার"),
     ("west bengal", "পশ্চিমবঙ্গ"), ("metro", "মেট্রো"),
     ("schools", "স্কুল", "school"), ("rain", "বৃষ্টি"),
+)
+LANGUAGE_VARIANTS = (("bangla", "bengali"), ("hindi", "हिन्दी"))
+
+# Synonyms are used to retrieve passages, never to assert that a claim is true.
+SYNONYMS = (
+    ("forest fire", "wildfire", "wildland fire"), ("truck", "lorry"),
+    ("accident", "crash", "collision"), ("protest", "demonstration"),
+    ("increase", "rise", "growth"), ("decrease", "decline", "fall"),
+    ("acquisition", "purchase"), ("ban", "prohibition"), ("delay", "postponement"),
 )
 
 
@@ -32,13 +40,59 @@ def fold(s):
 PATTERNS = [(re.compile(r"(?<!\w)(?:" + "|".join(
     re.escape(fold(x)) for x in sorted(group, key=len, reverse=True)) + r")(?!\w)"), group)
     for group in ALIASES]
+EQUIVALENTS = [(re.compile(r"\b(?:" + "|".join(map(re.escape, forms)) + r")s?\b", re.I), forms)
+               for forms in SYNONYMS]
+
+
+def concepts(text):
+    for pattern, forms in EQUIVALENTS:
+        text = pattern.sub(forms[0], text)
+    return terms(text)
+
+
+def topic_focus(query):
+    """Short keyword requests like 'water quality in London in 2025'."""
+    if len(query) > 160 or re.match(r"^(?:how|why|who|what|when|where|which|is|are|did|do|was|were|can|has|will)\b", query, re.I):
+        return None
+    match = re.fullmatch(r"([\w-]+(?: [\w-]+){0,3}) in ([\w-]+(?: [\w-]+){0,2}?) (?:in )?((?:19|20)\d{2})[.]?", query, re.I)
+    if match and concepts(match[1]) and terms(match[2]):
+        return match.groups()
+
+
+def focus_matches(focus, text):
+    subject, place, _ = focus
+    requested = concepts(subject + " " + place)
+    return len(overlap(requested, concepts(text))) == len(requested)
+
+
+def alternate_query(query):
+    """Search the same question using shorter, neutral wording."""
+    if len(query) > 500:
+        return None
+    words = terms(query)
+    years = [w for w in words if re.fullmatch(r"(?:19|20)\d\d", w)]
+    if len(years) == 1 and len(words) >= 5:
+        # Preserve the original search too. In the alternative, look up the
+        # subject in its historical context without assuming a proposed actor.
+        neutral = re.sub(r"^(?:did|has|does)\s+\S+\s+\S+\s+", "", query, flags=re.I)
+        rest = [w for w in terms(neutral) if w not in years]
+        if len(rest) >= 2:
+            end = int(years[0]) + 1
+            return " ".join([years[0], *rest[:10], f"before:{end}-01-01"])
+    if len(words) > 8 and re.search(r"\b(?:over|regarding|following|after|concerning)\b", query, re.I):
+        keywords = [w for w in words if w not in {"there", "any", "over", "regarding", "following", "after", "concerning"}]
+        return " ".join(keywords[:8])
+    for pattern, forms in EQUIVALENTS:
+        match = pattern.search(query)
+        if match:
+            synonym = forms[1] if match[0].lower().startswith(forms[0]) else forms[0]
+            plural = match[0].endswith("s") or (topic_focus(query) and " " in match[0])
+            return pattern.sub(synonym + ("s" if plural else ""), query, count=1)
+    return None
 
 
 def terms(s, language=0):
     s = " ".join(fold(s).split())
-    s = re.sub(r"\bbig boss\b", "bigg boss", s)
-    if "bigg boss" in s:
-        s = re.sub(r"\bfinal\b", "finale", s)
     for pattern, aliases in PATTERNS:
         s = pattern.sub(aliases[language], s)
     return list(dict.fromkeys(w for w in re.findall(r"[\w\u0900-\u0963\u0966-\u09ff]+", s) if w not in STOP))
@@ -94,6 +148,48 @@ def feed(url, bucket):
                  published=x.findtext("pubDate")) for x in root.findall("channel/item")[:100]]
 
 
+# Public news indexes provide direct URLs while the web search index catches up.
+# Requests carry no search text. Only same-publisher article URLs are accepted.
+NEWS_INDEXES = {
+    "The Indian Express": "https://indianexpress.com/news-sitemap.xml",
+    "The New Indian Express": "https://www.newindianexpress.com/news_sitemap.xml",
+    "The Statesman": "https://www.thestatesman.com/googlenews.xml",
+    "The Hindu": "https://www.thehindu.com/sitemap/googlenews/all/all.xml",
+}
+
+
+@lru_cache(maxsize=8)
+def news_index(publisher, bucket):
+    url = NEWS_INDEXES[publisher]
+    with requests.get(url, timeout=4, stream=True, allow_redirects=False) as response:
+        if response.status_code != 200:
+            raise ValueError("News index unavailable")
+        data = response.raw.read(1_500_001, decode_content=True)
+    if len(data) > 1_500_000 or b"<!DOCTYPE" in data or b"\x00" in data:
+        raise ValueError("Invalid news index")
+    root = ElementTree.fromstring(data)
+    rows = []
+    for entry in root.findall("{*}url")[:1000]:
+        link = entry.findtext("{*}loc", "").strip()
+        title = entry.findtext(".//{*}title", "").strip()
+        if not title or not link.startswith("https://" + urlsplit(url).hostname + "/"):
+            continue
+        rows.append(dict(url=link, title=title, source={"name": publisher},
+                         published=entry.findtext(".//{*}publication_date", "")))
+    return rows
+
+
+def use_recent_index(query):
+    return (len(query) <= 500 and not re.search(r"\b(?:19|20)\d{2}\b", query)
+            and (len(terms(query)) >= 7 or re.search(r"\b(?:latest|today|yesterday|recent)\b", query, re.I)))
+
+
+def recent_reports(publisher, bucket, query):
+    words = concepts(query)
+    return [r for r in news_index(publisher, bucket)
+            if len(overlap(words, concepts(r["title"]))) >= min(3, len(words))]
+
+
 def stamp(s):
     for parse in (datetime.fromisoformat, parsedate_to_datetime):
         try:
@@ -115,6 +211,8 @@ def discover(parts, rss, checker=False):
             jobs.append(("Publisher feed", feed, (url, bucket)))
     tavily = []
     if checker:
+        if use_recent_index(parts[0]):
+            jobs.extend((name, recent_reports, (name, bucket, parts[0])) for name in NEWS_INDEXES)
         # Prefer both scripts for one topic; cover distinct claims for a longer input.
         primary_queries, translations = [], []
         for part in parts:
@@ -132,6 +230,11 @@ def discover(parts, rss, checker=False):
             requests_to_make.append("official announcement " + queries[0])
         if len(requests_to_make) == 1 and re.search(r"\b(viral|hoax|fake|forwarded|misleading|fact.check)\b|ভাইরাল|वायरल", parts[0], re.I):
             requests_to_make.append("fact check " + queries[0])
+        if len(requests_to_make) == 1:
+            variant = alternate_query(parts[0])
+            if variant and variant != parts[0]:
+                requests_to_make.append(variant[:240])
+                queries.insert(1, variant[:180])
         tavily, messages = tavily_search.search(requests_to_make)
         notices.update(messages)
         if tavily and len(requests_to_make) > 2:
@@ -146,8 +249,9 @@ def discover(parts, rss, checker=False):
         for q, lang in ((english, "en"), (bengali, "bn")):
             jobs.append(("GNews", gnews, (q, lang, bucket)))
     for q in list(queries):
-        if "bigg boss bangla" in q:
-            queries.append(q.replace("bigg boss bangla", "bigg boss bengali"))
+        for canonical, alias in LANGUAGE_VARIANTS:
+            if canonical in q:
+                queries.append(q.replace(canonical, alias))
     if checker:
         if re.search(r"\b(viral|hoax|fake|forwarded|misleading|fact.check)\b|ভাইরাল|वायरल", parts[0], re.I):
             queries.insert(1, "fact check " + queries[0])
@@ -181,6 +285,8 @@ def discover(parts, rss, checker=False):
                 notices.add(str(exc) if name == "GNews" else name + " access denied.")
                 continue
             except Exception:
+                if name in NEWS_INDEXES:
+                    continue
                 notices.add(name + " search was incomplete.")
                 continue
             for row in rows:
@@ -206,20 +312,7 @@ def discover(parts, rss, checker=False):
                 if name == "Google News":
                     record.update(content="", description="")
                 items.setdefault(canonical_url(url) if checker else url.split("#")[0], record)
-    # Curated discovery link, never a cached answer or proof.
-    primary = None
-    if checker:
-        for part in parts:
-            tokens = set(terms(part))
-            if ({"bigg", "boss", "bangla"} <= tokens and tokens & {"2026", "২০২৬"}
-                    and tokens & {"host", "hosting", "ganguly", "সঞ্চালক"}):
-                primary = ("https://www.jiostar.com/news/"
-                           "bigg-boss-bangla-set-to-premiere-on-30-august-on-star-jalsha-and-jiohotstar/")
-                title = "Bigg Boss Bangla Set To Premiere On 30 August On Star Jalsha And JioHotstar"
-                items[canonical_url(primary)] = dict(items.get(canonical_url(primary), {}), url=primary, title=title, publisher="JioStar",
-                                      date="2026-08-07", host="www.jiostar.com",
-                                      tokens=set(terms(title)), time=stamp("2026-08-07"))
-    if not completed and not primary:
+    if not completed:
         raise OSError(" ".join(sorted(notices)))
     ranked = []
     for part in parts:
@@ -227,7 +320,11 @@ def discover(parts, rss, checker=False):
         if checker:
             ordered = list(dict.fromkeys(ordered + terms(rewrite(part))))
         target = set(ordered)
+        focus = topic_focus(part) if checker else None
+        requested_years = {w for w in target if re.fullmatch(r"(?:19|20)\d{2}", w)} if checker else set()
         def score(a):
+            if focus and not focus_matches(focus, a["title"] + " " + " ".join(a.get("extracted", []))[:8000]):
+                    return ()
             headline = target & a["tokens"]
             shared = headline
             if checker:
@@ -235,11 +332,24 @@ def discover(parts, rss, checker=False):
                 shared = headline | overlap(ordered, a.get("body_tokens", set()))
             if len(shared) < min(2, len(target)) or not shared:
                 return ()
-            if {"bigg", "boss", "bangla"} <= target and not {"bigg", "boss", "bangla"} <= shared:
+            if not checker and len(target) <= 3 and len(shared) < len(target):
                 return ()
-            return (a["url"] == primary, checker and a["host"] != "news.google.com", len(shared), len(headline),
+            # Prefer the requested edition before allocating publisher reads.
+            # Keep undated and conflicting reports available for comparison.
+            year_rank = 0
+            if requested_years:
+                if requested_years & headline:
+                    year_rank = 2
+                elif requested_years & shared:
+                    year_rank = 1
+                elif re.search(r"\b(?:19|20)\d{2}\b", a["title"]):
+                    year_rank = -1
+            return (checker and a["host"] != "news.google.com", year_rank,
+                    len(shared), len(headline),
                     source_type(a["host"]) in ("Government domain", "Fact-check publisher"), bn(part) == bn(a["title"]), a["time"])
-        ranked.append(sorted((a for a in items.values() if score(a)), key=score, reverse=True))
+        scored = [(score(a), a) for a in items.values()]
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        ranked.append([a for rank, a in scored if rank])
     # Interleave claims so later sentences get space in the reading budget.
     results = {}
     for i in range(40):
@@ -247,4 +357,14 @@ def discover(parts, rss, checker=False):
             if i < len(group):
                 a = group[i]
                 results.setdefault(a["url"] if checker else fold(a["title"]), a)
-    return list(results.values())[:40], sorted(notices)
+    rows = list(results.values())
+    if checker:
+        # Collapse repeated publisher headlines with the same date, preferring more text.
+        unique = {}
+        for row in rows:
+            content = row.get("extracted")
+            key = (row["host"].removeprefix("www."), fold(row["title"]), row["date"][:10]) if content else row["url"]
+            if key not in unique or len(content or []) > len(unique[key].get("extracted") or []):
+                unique[key] = row
+        rows = list(unique.values())
+    return rows[:40], sorted(notices)

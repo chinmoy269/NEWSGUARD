@@ -15,7 +15,9 @@ class TopicTests(unittest.TestCase):
     @patch("services.story_summary.generate")
     def test_transport_scope(self, model):
         line = "Flights in Delhi were delayed by fog on 6 May 2026."
-        self.assertEqual(ask("Why were flights delayed in Delhi?", line)["summary_basis"], "Clarification needed")
+        model.return_value = [dict(text="Fog delayed flights in Delhi.", ids=[1])]
+        self.assertEqual(ask("Why were flights delayed in Delhi?", line)["summary"], "Fog delayed flights in Delhi.")
+        model.reset_mock()
         for city, date in [("Mumbai", "6 May"), ("Delhi", "8 May")]:
             self.assertEqual(ask(f"Why were flights delayed in {city} on {date}?", line)["summary_sources"], [])
         model.assert_not_called()
@@ -47,14 +49,14 @@ class TopicTests(unittest.TestCase):
         self.assertIn("do not establish", result["summary_basis"])
         chat.return_value = dict(status="clarify", sentences=[])
         self.assertEqual(ask("Who won the science prize?", "The science prize has two categories.")["summary_basis"],
-                         "Clarification needed")
+                         "Insufficient evidence · Reports do not establish the answer")
 
     @patch("services.story_summary.generate")
     def test_editions(self, model):
         rows = ["Riverside season 2 premieres on Monday.", "Riverside season 3 premieres on Sunday."]
-        self.assertEqual(ask("When does Riverside premiere?", *rows)["summary_basis"], "Clarification needed")
+        self.assertEqual(ask("When does Riverside premiere?", *rows)["summary_basis"], "Insufficient evidence")
         model.assert_not_called()
-        model.return_value = [dict(text="Riverside season 3 premieres on Sunday.", ids=[1])]
+        model.return_value = [dict(text="Sunday marks the premiere of Riverside season 3.", ids=[1])]
         self.assertEqual(ask("When does Riverside season 3 premiere?", *rows)["summary_sources"], [2])
 
     @patch("services.detector_service.discover")

@@ -2,52 +2,44 @@
     "use strict";
     const el = id => document.getElementById(id);
     const dialog = el("choices");
-    const names = ["terms", "search", "ai", "media"];
-    const key = "newsguard.permissions.v1";
-    let allowed = {}, pending = null, persistent = true;
+    const consent = el("allow-all");
+    // Older, separate permissions do not imply consent to the combined scope.
+    const key = "newsguard.permissions.v2";
+    let allowed = false, pending = null, mediaAction = null, persistent = true;
 
     function read() {
         try {
-            const saved = JSON.parse(sessionStorage.getItem(key) || "{}");
-            for (const name of names) allowed[name] = saved?.[name] === true;
+            allowed = sessionStorage.getItem(key) === "true";
         } catch { persistent = false; }
     }
     function render() {
-        const enabled = [];
-        if (allowed.search && allowed.terms) enabled.push("searches");
-        if (allowed.ai && allowed.search && allowed.terms) enabled.push("AI summaries");
-        if (allowed.media) enabled.push("media tools");
-        el("choice-status").textContent = (enabled.length ?
-            "Allowed in this tab: " + enabled.join(", ") + "." :
+        el("choice-status").textContent = (allowed ?
+            "Searches, AI summaries and media tools are enabled." :
             "Browse headlines freely. We ask before sending a search.") +
             (persistent ? "" : " Storage unavailable. Choices apply to this page only.");
         if (el("media-tools")) {
-            el("media-tools").disabled = !allowed.media;
-            el("enable-media").hidden = allowed.media;
+            el("media-tools").disabled = !allowed;
         }
     }
-    function openChoices(form = null, media = false) {
+    function openChoices(form = null, media = null) {
         pending = form;
-        for (const name of names) el("allow-" + name).checked = !!allowed[name];
-        el("choice-hint").textContent = form ?
-            "To continue, select the first two boxes. Cancel to keep your entry without sending it." :
-            media ? "Select media tools to open files. You can review extracted text before submitting." :
-            "Choose what NewsGuard may use. You can read headlines with everything off.";
-        el("choice-error").textContent = "";
-        el("choice-save").textContent = form ? "Save and continue" : "Save choices";
+        mediaAction = media;
+        consent.checked = allowed;
+        consent.required = !allowed;
+        el("choice-hint").textContent = allowed && el("media-tools") ?
+            "Withdrawing consent resets the checker and clears unsent text." :
+            "Your choice applies to this tab. You can read headlines without agreeing.";
+        el("choice-save").textContent = form || media ? "Continue" : "Save choice";
+        el("choice-decline").textContent = allowed ? "Withdraw consent" : "Decline";
         dialog.showModal();
     }
     function save(off) {
-        const next = {};
-        for (const name of names) next[name] = !off && el("allow-" + name).checked;
-        if (!off && ((pending && !(next.terms && next.search)) ||
-            (next.ai && !(next.terms && next.search)) || (next.search && !next.terms))) {
-            el("choice-error").textContent = "Select the first two boxes to allow searching, or turn all off.";
-            return;
-        }
-        const form = off ? null : pending;
-        const stopMedia = allowed.media && !next.media && el("media-tools");
-        if (off || stopMedia) document.dispatchEvent(new Event("ng-revoke"));
+        const next = !off && consent.checked;
+        const form = next && pending;
+        const resume = next && mediaAction;
+        mediaAction = null;
+        const stopMedia = allowed && !next && el("media-tools");
+        if (!next) document.dispatchEvent(new Event("ng-revoke"));
         allowed = next;
         try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { persistent = false; }
         dialog.close();
@@ -59,16 +51,21 @@
             return;
         }
         if (form) form.requestSubmit();
+        if (resume) resume();
     }
+    window.requestMedia = action => allowed ? action() : openChoices(null, action);
+    document.querySelectorAll("[data-file]").forEach(button =>
+        button.addEventListener("click", () => window.requestMedia(() => el(button.dataset.file).click())));
     document.querySelectorAll("[data-choices]").forEach(button =>
-        button.addEventListener("click", () => openChoices(null, button.id === "enable-media")));
+        button.addEventListener("click", () => openChoices()));
+    dialog.addEventListener("close", () => { mediaAction = null; pending = null; });
     el("choice-cancel").onclick = () => dialog.close();
     el("choice-decline").onclick = () => save(true);
     el("choice-form").onsubmit = event => { event.preventDefault(); save(false); };
     document.addEventListener("submit", event => {
         const form = event.target;
         if (form.method !== "post" || form === el("choice-form")) return;
-        if (!(allowed.terms && allowed.search)) {
+        if (!allowed) {
             event.preventDefault();
             event.stopImmediatePropagation();
             openChoices(form);
@@ -78,7 +75,7 @@
         form.addEventListener("formdata", event => {
             const data = event.formData;
             for (const name of ["terms", "search", "ai"]) {
-                if (allowed[name] && (name !== "ai" || form.id === "lookup-form"))
+                if (allowed && (name !== "ai" || form.id === "lookup-form"))
                     data.set("ng_" + name, "v1");
                 else data.delete("ng_" + name);
             }

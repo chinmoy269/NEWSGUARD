@@ -2,11 +2,12 @@
 {% block title %}{{ title or 'Article' }}{% endblock %}
 {% block body %}
 <article class="reading">
-  <a class="muted" href="/">Back to news</a>
+  <a class="reader-nav" href="/">{{ glyph('back',18) }} Back to news</a>
   <h1>{{ title or 'Untitled article' }}</h1>
   <p class="meta">{{ source or 'Publisher unavailable' }}{% if published %} · {{ published|news_date }}{% endif %}</p>
   {% if image and image.startswith(('https://','http://')) %}<img class="photo" referrerpolicy="no-referrer" src="{{ image }}" alt="">{% endif %}
   <p class="excerpt">{{ content or text or 'Preview unavailable.' }}</p>
+  <a class="reader-nav" href="/detect#selection={{ title|urlencode }}">{{ glyph('check',20) }} Check this headline</a>
   <h2>Original Source</h2>
   {% if url and url.startswith(('https://','http://')) %}
   <a href="{{ url }}" target="_blank" rel="noopener noreferrer">Read full article on {{ source or 'publisher website' }}</a>

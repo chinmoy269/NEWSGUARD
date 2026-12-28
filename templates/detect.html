@@ -1,63 +1,122 @@
 {% extends 'base.html' %}
 {% block title %}Check sources{% endblock %}
 {% block body %}
+{% macro icon(path) -%}
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ path }}"/></svg>
+{%- endmacro %}
 <link rel="stylesheet" href="/static/css/findings.css">
+<div id="checker-intro" hidden aria-hidden="true">
+  <div class="intro-field"></div>
+  <div class="intro-orbit"></div>
+  <div class="intro-rays">
+    {% for i in range(32) %}<i></i>{% endfor %}
+  </div>
+  <svg class="intro-shield" viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path pathLength="1" d="M50 7 84 20V46Q84 75 50 93Q16 75 16 46V20Z"/>
+    <path pathLength="1" d="m34 49 11 11 22-24"/>
+  </svg>
+  <svg class="intro-lens" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
+    <circle cx="42" cy="42" r="30" pathLength="1"/>
+    <path d="M64 64 88 88" pathLength="1"/>
+    <path class="lens-scan" d="M22 42H62" stroke-width="4"/>
+  </svg>
+  <strong>Check sources</strong>
+</div>
 <section class="reading" id="checker">
-  <h1>Check sources</h1>
+  <a class="reader-nav" href="/">{{ glyph('back',18) }} Headlines</a>
+  <div class="check-intro">
+    <div><h1>Check sources</h1>
+    <p>Before you share, see what the reporting says.</p></div>
+    <div class="radar" aria-hidden="true">{{ glyph('check',36) }}</div>
+  </div>
   <form id="lookup-form" class="panel" action="/detect" method="post" autocomplete="off">
     {% if csrf %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endif %}
-    <label for="query">Headline, article link, text or keywords</label>
-    <p>Search providers receive relevant terms. AI summaries are optional. Remove personal details and private links first.</p>
-    <textarea id="query" name="query" rows="5" required maxlength="20000">{{ query }}</textarea>
-    <button type="button" id="enable-media" data-choices>Review media permissions</button>
+    <div class="query-header">
+      <label for="query">What would you like to check?</label>
+      <div class="query-options">
+        <button type="button" id="clear-query" hidden>Clear</button>
+        <button type="button" class="round" id="open-history" aria-label="Saved queries" aria-haspopup="dialog" aria-controls="history" title="Saved queries">
+          {{ icon("M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2") }}
+        </button>
+      </div>
+    </div>
+    <div class="query-box">
+      <textarea id="query" name="query" rows="4" required maxlength="20000" aria-describedby="search-note"
+        placeholder="Ask a question, enter keywords or paste a headline, link or screenshot…">{{ query }}</textarea>
+      <div id="audio-cue" hidden aria-hidden="true">
+        <span class="wave">{% for bar in range(15) %}<i></i>{% endfor %}</span>
+        <span id="audio-caption"></span>
+      </div>
+    </div>
+    <div class="query-actions">
+      <div class="input-tools" role="group" aria-label="Add content">
+        <button type="button" data-file="picture" title="Read a PNG, JPEG or WebP image up to 8 MB">
+          {{ icon("M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 6M15 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0") }} Image
+        </button>
+        <button type="button" data-file="pdf" title="Read up to 30 pages of a text PDF">
+          {{ icon("M14 3H5v18h14V8l-5-5Zm0 0v6h5M8 13h8M8 17h5") }} PDF
+        </button>
+        <button type="button" data-file="audio" title="Transcribe the first minute of an audio file">
+          {{ icon("M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4") }} Audio
+        </button>
+        <button type="button" data-file="media" title="Read video frames or transcribe speech">
+          {{ icon("M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm12 4 6-3v10l-6-3") }} Video
+        </button>
+        <button type="button" id="voice" title="Dictate using your microphone">
+          {{ icon("M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v4M9 22h6") }} Dictate
+        </button>
+      </div>
+      <button type="submit" id="search-button">{{ icon("M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2 5.5 5 5") }} <span id="search-label">Search sources</span></button>
+    </div>
+    <div class="speech-settings">
+      <label for="language">Speech language</label>
+      <select id="language"><option value="en-IN">English</option><option value="bn-IN">Bengali</option><option value="hi-IN">Hindi</option></select>
+      <button type="button" id="clean">Remove forwarding labels</button>
+    </div>
+    <p id="ocr-status" role="status"></p>
+    <p id="media-status" role="status"></p>
     <fieldset id="media-tools" disabled>
-      <label for="picture">Upload screenshot</label>
-      <input id="picture" type="file" accept="image/png,image/jpeg,image/webp">
-      <p id="ocr-status" aria-live="polite">Review English, Bengali or Hindi text before searching.</p>
-      <details id="tools">
-        <summary>PDF or video</summary>
-        <label for="media">PDF or video up to 60 MB</label>
-        <input id="media" type="file" accept="application/pdf,video/mp4,video/webm">
-        <div id="frames"></div>
-        <button type="button" id="transcribe" hidden>Transcribe first 60 seconds</button>
-        <p>PDF and speech tools download external libraries and model files. Video processing stays in your browser.</p>
-      </details>
+      <input hidden id="picture" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Image">
+      <input hidden id="pdf" type="file" accept="application/pdf" aria-label="PDF">
+      <input hidden id="audio" type="file" accept="audio/*" aria-label="Audio">
+      <input hidden id="media" type="file" accept="video/mp4,video/webm" aria-label="Video">
+      <div id="frames"></div>
+      <button type="button" id="transcribe" hidden>Transcribe first 60 seconds</button>
       <div id="image-review" hidden>
         <img id="preview" alt="Image selected for review">
+        <details id="original-ocr" hidden>
+          <summary>Review original image text</summary>
+          <p id="raw-ocr" dir="auto"></p>
+        </details>
         <label for="compare">Compare with an earlier image (optional)</label>
         <input type="file" id="compare" accept="image/jpeg,image/webp,image/png">
         <p id="comparison" role="status"></p>
         <p>Check for older uses by uploading this image yourself to <a href="https://lens.google.com/" target="_blank" rel="noreferrer">Lens</a>. Text matches alone cannot establish image origin.</p>
       </div>
     </fieldset>
-    <details>
-      <summary>Dictation, language and forwarded messages</summary>
-      <label for="language">Dictation and transcription language</label>
-      <select id="language" aria-label="Speech language"><option value="en-IN">English</option><option value="bn-IN">Bengali</option><option value="hi-IN">Hindi</option></select>
-      <button type="button" id="voice">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <rect x="9" y="2" width="6" height="13" rx="3"/>
-          <path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-        Dictate a claim
-      </button>
-      <p>Your browser may send dictated audio to its speech service.</p>
-      <p>Paste a WhatsApp forward above or prepare text here. Remove personal details before searching.</p>
-      <button type="button" id="clean">Remove forwarding labels</button>
-    </details>
-    <p id="media-status" role="status"></p>
-    <button id="search-button">Search sources</button>
+    <p id="search-note">Files are read in your browser. Review the text and remove private details before searching. Search providers receive relevant terms. AI summaries may share your question and source passages with Google Gemini.</p>
   </form>
-  <details id="history">
-    <summary>Saved searches in this tab</summary>
-    <button type="button" id="save">Save current query</button>
-    <button type="button" id="clear">Clear saved queries</button>
-    <ol id="saved"></ol>
-  </details>
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <div id="scan" hidden aria-hidden="true">
+    <span class="loader"></span>
+    <div><b>Checking sources</b><div class="track"></div></div>
+  </div>
   <div id="progress" aria-live="polite"></div>
   <div id="report">{% if result %}{% include "_report.html" %}{% endif %}</div>
 </section>
+<dialog id="history" aria-labelledby="history-title">
+  <div class="section-head">
+    <h2 id="history-title">Saved queries</h2>
+    <button type="button" id="close-history" class="round" aria-label="Close saved queries">{{ glyph('close') }}</button>
+  </div>
+  <p>Queries stay in this tab until you close it. Select one to put it back in the search box.</p>
+  <div class="history-actions">
+    <button type="button" id="save">Save current query</button>
+    <button type="button" id="clear">Clear saved queries</button>
+  </div>
+  <p id="history-status" role="status"></p>
+  <ol id="saved"></ol>
+</dialog>
 <script src="/static/js/check.js" defer></script>
 <script src="/static/js/media.js" type="module"></script>
 <script src="/static/js/detector-ocr.js" defer></script>

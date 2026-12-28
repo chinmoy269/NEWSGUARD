@@ -1,32 +1,49 @@
+{% from '_icons.html' import glyph %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121419">
+  <script src="/static/js/appearance.js"></script>
   <title>{% block title %}News{% endblock %} | NewsGuard</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/style.css">
   <script src="/static/js/images.js" defer></script>
   <script src="/static/js/permissions.js" defer></script>
+
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="page-load" role="status" hidden><span class="loader" aria-hidden="true"></span><span>Loading news…</span></div>
 <header class="mast">
   <nav class="wrap" aria-label="Main">
-    <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="30" height="30">NewsGuard</a>
+    <a class="brand" href="/" aria-label="NewsGuard home">
+      <img src="/static/favicon.svg" alt="" width="39" height="43">
+      <span>News<b>Guard</b><small>Stay curious. Check the facts.</small></span>
+    </a>
     <form action="/search" method="post" autocomplete="off" role="search">
-      <input name="q" type="search" maxlength="500" required aria-label="Search news" placeholder="Search news" value="{{ search_term|default('') }}">
-      <button>Search</button>
+      <button aria-label="Search news" title="Search news">{{ glyph('search') }}</button>
+      <input name="q" type="search" maxlength="500" required aria-label="Search news" placeholder="Search headlines, topics, sources…" value="{{ search_term|default('') }}">
+      <kbd aria-hidden="true">/</kbd>
     </form>
-    <a class="check" href="/detect">Check sources</a>
+    <div class="mast-actions">
+      <button type="button" class="round" id="appearance" aria-label="Switch to light mode" title="Switch to light mode" hidden>{{ glyph('sun') }}{{ glyph('moon') }}</button>
+      <button class="round" data-choices aria-label="Privacy choices" title="Privacy choices">{{ glyph('privacy') }}</button>
+      <button class="round" id="bookmarks" aria-label="Saved articles" title="Saved articles" aria-haspopup="dialog">{{ glyph('bookmark') }}</button>
+      <a class="check" href="/detect">{{ glyph('check') }} Check sources</a>
+    </div>
   </nav>
 </header>
-<div class="wrap consent-bar">
-  <span id="choice-status" role="status">News photos load automatically.</span>
-  <button type="button" data-choices>Privacy choices</button>
-</div>
+<form id="reader" method="post" action="/news" hidden></form>
+<dialog id="saved-articles" aria-labelledby="saved-title">
+  <div class="section-head"><h2 id="saved-title">Saved articles</h2><button type="button" class="round" aria-label="Close saved articles">{{ glyph('close') }}</button></div>
+  <p class="muted">Saved in this tab until you close it.</p>
+  <div id="saved-list"></div>
+</dialog>
 <noscript>Enable JavaScript to manage permissions before searching. You can still read the headlines and policies.</noscript>
 {% include "_permissions.html" %}
-<main class="wrap">{% block body %}{% endblock %}</main>
-<footer class="wrap"><a href="/">NewsGuard</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms &amp; Conditions</a></footer>
+<main id="main" class="wrap">{% block body %}{% endblock %}</main>
+{% include "_footer.html" %}
 </body>
 </html>

@@ -17,9 +17,9 @@ class LabelTests(unittest.TestCase):
         client = opted_in(app)
         data = {"query": "Why did the River bridge close?"}
         html = client.post("/detect", data=data).get_data(as_text=True)
-        self.assertIn("Source excerpts", html)
-        self.assertIn("closed for repairs", html)
-        self.assertIn("#source-1", html)
+        self.assertIn("could not produce a reliable summary", html)
+        self.assertNotIn("closed for repairs", html.split("<h2>Verification")[0])
+        self.assertIn('id="source-1"', html)
         self.assertNotIn("failed validation", html)
         self.assertNotIn("explicit attribution", html)
         self.assertIn("explicit attribution", client.post("/api/detect", json=data).json["summary_basis"])

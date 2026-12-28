@@ -78,6 +78,32 @@ def paraphrase(s):
     return s
 
 
+_MONTH = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_DAY = r"(\d{1,2})(?:st|nd|rd|th)?"
+_REPORTER = r"(?:the )?(?:police|officials|authorities|the department|a spokesperson)"
+
+
+def reported_fact(s):
+    """Compare complete propositions while tolerating dates and attribution."""
+    text = paraphrase(s)
+    text = re.sub(rf"^{_REPORTER} (?:said|confirmed|announced) (?:that )?", "", text)
+    text = re.sub(rf", {_REPORTER} (?:said|confirmed|announced)$", "", text)
+    text = re.sub(rf"\b{_MONTH}\.? {_DAY},? (\d{{4}})\b",
+                  lambda m: f"{int(m[2])} {m[1][:3]} {m[3]}", text)
+    text = re.sub(rf"\b{_DAY} {_MONTH}\.?,? (\d{{4}})\b",
+                  lambda m: f"{int(m[1])} {m[2][:3]} {m[3]}", text)
+    text = re.sub(r"^on (\d{1,2} [a-z]{3} \d{4}),? (.+)$", r"\2 on \1", text)
+    text = re.sub(r"\s+(?:on )?(\d{1,2} [a-z]{3} \d{4})$", r" on \1", text)
+    # Preserve who acted on whom. Do not compare unordered sets of keywords.
+    passive = re.fullmatch(r"(.+?) (?:was|were) (arrested|detained|rescued|approved|rejected|"
+                           r"postponed|cancelled|released|announced|launched|inaugurated|opened|closed) by (.+)", text)
+    if passive:
+        obj, verb, actor = passive.groups()
+        actor, sep, date = actor.partition(" on ")
+        text = f"{actor.removeprefix('the ')} {verb} {obj}{sep}{date}"
+    return re.sub(r"\bthe (?=\w)", "", text)
+
+
 def compare(a, b):
     if max(len(a), len(b)) > 500 or RISK.search(a + " " + b):
         return
@@ -85,7 +111,7 @@ def compare(a, b):
     if left and right and left[:2] == right[:2]:
         return "Supported" if left == right else "Contradicted"
     x, y = paraphrase(a), paraphrase(b)
-    if x == y:
+    if x == y or reported_fact(x) == reported_fact(y):
         return "Supported"
     if re.search(r"\b(?:not|never|or|and|about|over|under|more|less|at least|up to)\b", x):
         return

@@ -14,7 +14,12 @@ from time import monotonic
 
 app = Flask(__name__)
 app.config.update(MAX_CONTENT_LENGTH=512000, MAX_FORM_MEMORY_SIZE=512000)
-app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", "[::1]"]
+app.config["TRUSTED_HOSTS"] = [
+    "localhost",
+    "127.0.0.1",
+    "[::1]",
+    "192.168.0.105"
+]
 configure(app)
 _recent = deque()
 _quota_lock = Lock()
@@ -161,7 +166,7 @@ def api_detect():
     except ValueError as exc:
         return {"success": False, "error": str(exc)}, 400
     except SearchUnavailable as exc:
-        return {"success": False, "error": str(exc)}, 503
+        return {"success": False, "verdict": "Search unavailable", "error": str(exc)}, 503
 
 
 @app.template_filter("news_date")
@@ -191,4 +196,12 @@ def terms():
 if __name__ == "__main__":
     if app.config["PRODUCTION"]:
         raise RuntimeError("Use the production WSGI service.")
+    # Windows can allow multiple development servers to share a listening port.
+    # Check before launching so double-clicking the shortcut doesn't start another.
+    import socket
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", 5050)) == 0:
+            print("Port 5050 is already in use. Close the running server before restarting NewsGuard.")
+            raise SystemExit(0)
     app.run(host='127.0.0.1', port=5050, debug=False)

@@ -14,10 +14,10 @@ class SummaryTests(unittest.TestCase):
                  "The operator denied reports of a fare increase.")
         result = summarize(story, True, [], [])
         text, basis, ref = result["summary"], result["summary_basis"], result["summary_source"]
-        self.assertIn("extra trains", text)
-        self.assertIn("denied", text)
+        self.assertNotIn("extra trains", text)
+        self.assertNotIn("denied", text)
         self.assertLess(len(text), len(story))
-        self.assertIn("Unverified", basis)
+        self.assertEqual("Insufficient evidence", basis)
         self.assertIsNone(ref)
 
     @patch("services.detector_service.read")
@@ -28,6 +28,8 @@ class SummaryTests(unittest.TestCase):
         read.return_value = ["বিগ বস বাংলা ফিরছে। প্রথম পর্ব রবিবার রাত আটটায় দেখানো হবে।"]
         client = opted_in(app)
         data = dict(query="Bigg Boss Bangla")
+        self.enterContext(patch("services.story_summary.generate", return_value=[
+            dict(text="রবিবার রাত আটটায় শুরু হচ্ছে বিগ বস বাংলা।", ids=[1,2])]))
         result = client.post("/api/detect", json=data).json
         self.assertIn("রবিবার", result["summary"])
         self.assertEqual(result["summary_source"], 1)
@@ -38,9 +40,9 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("Headline only", client.post("/api/detect", json=data).json["summary_basis"])
 
     def test_no_evidence(self):
-        self.assertIn("enough detail", summarize("Metro schedule", False, [], [])["summary"])
+        self.assertIn("No supporting evidence", summarize("Metro schedule", False, [], [])["summary"])
         claim = "Kolkata Metro will not close on Friday."
-        self.assertEqual(summarize(claim, True, [], [])["summary"], claim)
+        self.assertNotIn(claim, summarize(claim, True, [], [])["summary"])
 
     @patch("services.story_summary.generate")
     def test_question_and_multiple_sources(self, model):
@@ -91,6 +93,63 @@ class SummaryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate([dict(text=answer, ids=[1])], [dict(text=passage)])
 
+    @patch("services.story_summary.chat")
+    def test_title_can_scope_year_but_cannot_answer_the_question(self, chat):
+        from services.story_summary import cached_answer, validate, Rejected
+        cached_answer.cache_clear()
+        self.addCleanup(cached_answer.cache_clear)
+        query = "Who led the 2023 expedition?"
+        source = dict(title="Expedition 2023 overview; new routes expected next year", date="2022-12-12")
+        line = "The expedition was led by Mira Das, a veteran climber."
+        summary = "Mira Das led the 2023 expedition."
+        chat.return_value = dict(status="answer", sentences=[dict(text=summary, ids=[1])])
+        result = summarize(query, False, [source], [[line]])
+        self.assertEqual(result["summary"], summary)
+        self.assertEqual(source["summary_quotes"], [line])
+        for title in ("Expedition 2022", "Expedition 2023 and 2024", "Unrelated 2023"):
+            self.assertFalse(summarize(query, False, [dict(title=title, date="2023-04-12")], [[line]])["summary_sources"])
+        refs = [dict(source, text=line)]
+        for text, q in [
+            ("Mira Das led the 2023 expedition.", "When did Mira Das lead the expedition?"),
+            ("Mira Das led 14 climbers.", query), ("Mira Das led the 2024 expedition.", query),
+            ("Mira Das led the expedition in May 2023 on the 15th.", query),
+        ]:
+            with self.subTest(text=text), self.assertRaises(Rejected):
+                validate([dict(text=text, ids=[1])], refs, q)
+
+    def test_undated_update_after_a_retrospective_does_not_set_the_year(self):
+        from services.story_summary import excerpts
+        rows = ["Aster exhibited in 2019 and 2021.", "Aster has now won the prize for design."]
+        result = excerpts("Did Aster win the design prize in 2019?", [dict(title="Aster wins", date="")], [rows])
+        self.assertEqual([r["text"] for r in result], rows[:1])
+
+    def test_keep_predictions_separate_from_reported_facts(self):
+        from services.story_summary import Rejected, validate
+        line = "The board approved library repairs, but officials may cancel the festival."
+        refs = [dict(text=line), dict(text="The board meets every Friday.")]
+        validate([dict(text="Repairs to the library received board approval.", ids=[1])], refs)
+        validate([dict(text="The festival might be cancelled.", ids=[1])], refs)
+        for text in ("Officials cancelled the festival.", "The board cancelled the festival.",
+                     "The board may meet, but officials cancelled the festival."):
+            with self.subTest(text=text), self.assertRaisesRegex(Rejected, "uncertainty"):
+                validate([dict(text=text, ids=[1, 2])], refs)
+        for text in ("The board could approve repairs.", "The board reportedly approved repairs."):
+            with self.assertRaisesRegex(Rejected, "uncertainty"):
+                validate([dict(text="The board approved repairs.", ids=[1, 2])], [dict(text=text), refs[1]])
+
+    def test_title_qualifier_about_same_event_still_matters(self):
+        from services.story_summary import validate, Rejected
+        for title in ("Unconfirmed report of bridge closure", "Bridge closure reportedly planned"):
+            with self.subTest(title=title), self.assertRaisesRegex(Rejected, "uncertainty"):
+                validate([dict(text="The bridge closure was announced.", ids=[1])],
+                         [dict(text="The bridge closure was announced today.", title=title)])
+
+    def test_direct_answer_can_use_a_clear_fact_under_a_mixed_headline(self):
+        row = dict(title="History of Meadow Lane; film release expected soon", date="")
+        result = summarize("Who wrote Meadow Lane?", False, [row], [["Ravi Bose wrote Meadow Lane."]], allow_ai=False)
+        self.assertIn("Ravi Bose", result["summary"])
+        self.assertEqual(result["summary_sources"], [1])
+
     def test_omitted_opposite(self):
         from services.story_summary import validate
         with self.assertRaises(ValueError):
@@ -116,4 +175,4 @@ class SummaryTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             validate([dict(text=" ", ids=[1])], refs)
         result = summarize("library " * 520, True, [], [])
-        self.assertEqual(len(result["summary"].split()), 500)
+        self.assertNotIn("library", result["summary"])

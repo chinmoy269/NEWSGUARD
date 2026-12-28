@@ -1,5 +1,4 @@
 const status = byId("media-status");
-const media = byId("media");
 const transcribe = byId("transcribe");
 const languages = {"en-IN":"english", "bn-IN":"bengali", "hi-IN":"hindi"};
 const limit = 20000;
@@ -69,51 +68,130 @@ async function frames(file) {
             button.onclick = () => readPicture(blob);
             byId("frames").append(button);
         }
-        transcribe.hidden = false;
         status.textContent = "Choose a frame to replace the query with its text, or transcribe the audio.";
     } finally {
         URL.revokeObjectURL(url);
     }
 }
 
-media.onchange = async () => {
-    byId("frames").replaceChildren();
-    transcribe.hidden = true;
-    const file = media.files[0];
-    if (!file) return;
-    if (file.size > 60 * 1024 ** 2) {
-        status.textContent = "Choose a file under 60 MB.";
-        return;
-    }
-    media.disabled = true;
-    status.textContent = "Reading file…";
+const cue = byId("audio-cue");
+let toneContext, previewTimer;
+function showCue(label) {
+    clearTimeout(previewTimer);
+    byId("audio-caption").textContent = label;
+    cue.hidden = !label;
+}
+
+// Unlock audio during the user's gesture, before asynchronous microphone access.
+function prepareTones() {
     try {
-        if (file.type === "application/pdf") await pdfText(file);
-        else await frames(file);
-    } catch {
-        status.textContent = "Unable to read file. Use an unlocked text PDF, a supported video or a screenshot.";
-    } finally {
-        media.disabled = false;
-    }
-};
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        if (!Audio) return;
+        if (!toneContext || toneContext.state === "closed") toneContext = new Audio();
+        if (toneContext.state === "suspended") toneContext.resume().catch(() => {});
+    } catch { /* Visual feedback remains available when audio is blocked. */ }
+}
+
+function beep(frequency) {
+    if (!toneContext) return;
+    try {
+        const tone = toneContext.createOscillator();
+        const volume = toneContext.createGain();
+        const start = toneContext.currentTime;
+        tone.frequency.value = frequency;
+        volume.gain.setValueAtTime(0, start);
+        volume.gain.linearRampToValueAtTime(.09, start + .012);
+        volume.gain.linearRampToValueAtTime(0, start + .15);
+        tone.connect(volume);
+        volume.connect(toneContext.destination);
+        tone.start(start);
+        tone.stop(start + .16);
+    } catch { /* A missing audio device must not interrupt transcription. */ }
+}
+
+function beginAudio(label) {
+    showCue(label);
+    beep(880);
+    return () => {
+        showCue("");
+        beep(523);
+    };
+}
+
+let speechFile;
+document.addEventListener("ng-clear", () => { speechFile = null; showCue(""); });
+byId("audio").addEventListener("click", () => showCue("Choose audio…"));
+byId("audio").addEventListener("cancel", () => showCue(""));
+for (const id of ["pdf", "audio", "media"]) {
+    const input = byId(id);
+    input.onchange = async () => {
+        const file = input.files[0];
+        input.value = "";
+        showCue("");
+        if (!file || byId("media-tools").disabled || byId("search-button").disabled) return;
+        byId("frames").replaceChildren();
+        transcribe.hidden = true;
+        speechFile = null;
+        syncQuery();
+        byId("ocr-status").textContent = "";
+        if (file.size > 60 * 1024 ** 2) {
+            status.textContent = "Choose a file under 60 MB.";
+            return;
+        }
+        if (id === "audio") {
+            speechFile = file;
+            transcribe.hidden = false;
+            showCue("Audio ready");
+            previewTimer = setTimeout(() => showCue(""), 1600);
+            syncQuery();
+            status.textContent = file.name + " · Choose the speech language, then transcribe to add the spoken text.";
+            return;
+        }
+        setBusy(true);
+        status.textContent = "Reading file…";
+        try {
+            if (id === "pdf") await pdfText(file);
+            else {
+                await frames(file);
+                speechFile = file;
+                transcribe.hidden = false;
+            }
+        } catch {
+            status.textContent = id === "pdf" ? "Use an unlocked text PDF or an image of a scanned page." :
+                "Could not read the video. Try an MP4 or WebM clip.";
+        } finally {
+            setBusy(false);
+        }
+    };
+}
 
 let recognizer;
 transcribe.onclick = async () => {
-    transcribe.disabled = media.disabled = true;
+    if (!speechFile || byId("media-tools").disabled || byId("search-button").disabled) return;
+    setBusy(true);
+    prepareTones();
+    const endAudio = beginAudio("Transcribing…");
     status.textContent = "Decoding audio and loading the local speech model. The first download may take several minutes.";
     try {
         const context = new OfflineAudioContext(1, 16000, 16000);
-        const audio = await context.decodeAudioData(await media.files[0].arrayBuffer());
-        const {pipeline} = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2");
+        const audio = await context.decodeAudioData(await speechFile.arrayBuffer());
+        const {pipeline, env} = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2");
+        // Load the runtime directly from the allowed CDN. The library's WASM
+        // cache otherwise tries to execute a blob script blocked by our CSP.
+        env.useWasmCache = false;
+        env.backends.onnx.wasm.numThreads = 1;
         recognizer ||= await pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny", {dtype:"q8"});
         const output = await recognizer(audio.getChannelData(0).slice(0, 60*16000), {
             language:languages[byId("language").value], task:"transcribe", chunk_length_s:25, stride_length_s:4
         });
         insert(output.text);
+        transcribe.hidden = true;
+        speechFile = null;
     } catch {
         status.textContent = "Speech model or audio codec unavailable. Enter the spoken claim manually.";
     } finally {
-        transcribe.disabled = media.disabled = false;
+        endAudio();
+        setBusy(false);
     }
 };
 
@@ -126,20 +204,38 @@ byId("voice").onclick = () => {
     if (!window.confirm("Allow dictation now? Your browser may send audio to its speech service. Only the transcript you submit goes to NewsGuard.")) return;
     const session = new Speech();
     session.lang = byId("language").value;
+    let endAudio, finished = false;
+    const finish = () => {
+        if (finished) return;
+        finished = true;
+        document.removeEventListener("ng-revoke", stop);
+        endAudio?.();
+        setBusy(false);
+    };
     const stop = () => {
         session.onresult = null;
         try { session.abort(); } catch {}
+        finish();
     };
     document.addEventListener("ng-revoke", stop, {once:true});
-    session.onresult = e => insert(e.results[0][0].transcript);
-    session.onerror = () => status.textContent = "No speech captured. Check microphone access.";
-    session.onend = () => {
-        document.removeEventListener("ng-revoke", stop);
-        byId("voice").disabled = false;
+    session.onstart = () => {
+        if (finished || endAudio) return;
+        endAudio = beginAudio("Listening…");
+        status.textContent = "Listening…";
     };
-    session.start();
-    byId("voice").disabled = true;
-    status.textContent = "Listening…";
+    session.onresult = e => insert(e.results[0][0].transcript);
+    session.onerror = () => {
+        status.textContent = "No speech captured. Check microphone access.";
+        finish();
+    };
+    session.onend = finish;
+    prepareTones();
+    setBusy(true);
+    status.textContent = "Starting microphone…";
+    try { session.start(); } catch {
+        finish();
+        status.textContent = "Unable to start dictation. Check microphone access.";
+    }
 };
 byId("clean").onclick = () => {
     setInput(byId("query").value.replace(/^\s*(?:forwarded(?: many times)?|fwd:|forwarded message|ফরওয়ার্ড করা হয়েছে|फ़ॉरवर्ड किया गया)\s*/gim, "").trim());

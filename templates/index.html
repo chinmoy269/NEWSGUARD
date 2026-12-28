@@ -1,36 +1,80 @@
 {% extends 'base.html' %}
+{% block title %}{{ 'Search results' if category == 'search' else 'Top stories' if category == 'general' else category|capitalize }}{% endblock %}
 {% block body %}
 <nav class="topics" id="categories" aria-label="Topics">
 {% for topic in ['general','world','business','technology','sports','entertainment','science','health'] %}
-  <a href="/?category={{ topic }}" {% if category == topic %}aria-current="page"{% endif %}>{{ 'Top stories' if topic == 'general' else topic|capitalize }}</a>
+  <a href="/?category={{ topic }}" {% if category == topic %}aria-current="page"{% endif %}>{{ glyph(topic,18) }}{{ 'Top stories' if topic == 'general' else topic|capitalize }}</a>
 {% endfor %}
 </nav>
-<h1 id="latest">{% if category == 'search' %}Results for “{{ search_term|default('') }}”{% elif category == 'general' %}Latest headlines{% else %}{{ category|capitalize }}{% endif %}</h1>
-{% macro story(a, style) %}
+{% macro story(a, style, n) %}
 {% set publisher = a.source or {} %}
-<article class="story {{ style }}">
-  {% if a.image and a.image.startswith(('https://','http://')) %}
-  <img class="photo" referrerpolicy="no-referrer" src="{{ a.image }}" alt="" loading="lazy">
-  {% endif %}
-  <div>
-    <p class="meta">{{ publisher.name or 'Publisher unavailable' }}{% if a.publishedAt %} · {{ a.publishedAt|news_date }}{% endif %}</p>
-    <h2>{{ a.title }}</h2>
-    {% if a.description %}<p class="summary">{{ a.description }}</p>{% endif %}
-    <form action="/news" method="post">
-      {% for key,value in {'title':a.title,'url':a.url,'text':a.description,'content':a.content,'source':publisher.name,'source_url':publisher.url,'image':a.image,'published':a.publishedAt}.items() %}
+{% set published = a.publishedAt or a.published or a.date %}
+<article class="story {{ style }}" {% if a.breaking is sameas true %}data-breaking{% endif %}>
+  <div class="visual">
+    <div class="fallback" aria-hidden="true">{{ glyph('news',48) }}<span>{{ publisher.name or 'NewsGuard' }}</span></div>
+    {% if a.image and a.image.startswith(('https://','http://')) %}
+    <img class="photo" referrerpolicy="no-referrer" src="{{ a.image }}" alt="" {% if n == 0 %}fetchpriority="high"{% elif n > 3 %}loading="lazy"{% endif %}>
+    {% endif %}
+  </div>
+  {% if style == 'lead' %}<span class="lead-label">{{ glyph('bolt',15) }} Top story</span>{% endif %}
+  <div class="copy">
+    <p class="meta"><strong>{{ publisher.name or a.publisher or 'News desk' }}</strong>{% if published %}<time datetime="{{ published }}">{{ published|news_date }}</time>{% endif %}</p>
+    <h2 dir="auto">{{ a.title }}</h2>
+    {% if a.description and style != 'side' %}<p dir="auto" class="summary">{{ a.description }}</p>{% endif %}
+    <form class="story-link" action="/news" method="post">
+      {% for key,value in {'title':a.title,'url':a.url,'text':a.description,'content':a.content,'source':publisher.name or a.publisher,'source_url':publisher.url,'image':a.image,'published':published}.items() %}
       <input type="hidden" name="{{ key }}" value="{{ value or '' }}">
       {% endfor %}
-      <button class="open" aria-label="Read Article: {{ a.title }}"></button>
+      <button class="open" aria-label="Read Article: {{ a.title }}" title="{{ a.title }}"><span>{% if style == 'lead' %}Read story{% endif %}{{ glyph('out',18) }}</span></button>
     </form>
   </div>
+  <button class="save-story round" type="button" title="Save article" aria-pressed="false" aria-label="Save article: {{ a.title }}">{{ glyph('bookmark',18) }}</button>
 </article>
 {% endmacro %}
 {% for message in notices %}<p role="status">{{ message }}</p>{% endfor %}
+{% if news and category == 'general' %}
+<section class="bulletin" aria-label="Breaking news and latest alerts" hidden>
+  <b>{{ glyph('bolt',17) }}<span id="flash-label">News flash</span></b>
+  <button id="flash-story" type="button"></button>
+  <div class="flash-controls">
+    <button id="previous-flash" aria-label="Previous alert">{{ glyph('prev',16) }}</button>
+    <button id="pause-flash" aria-label="Pause alerts">{{ glyph('pause',15) }}{{ glyph('play',15) }}</button>
+    <button id="next-flash" aria-label="Next alert">{{ glyph('next',16) }}</button>
+  </div>
+</section>
+<div class="sr-only" role="status" id="new-alert"></div>
+{% endif %}
+{% if category != 'general' or not news %}
+<h1 id="latest">{% if category == 'search' %}Results for “{{ search_term|default('') }}”{% elif category == 'general' %}Latest headlines{% else %}{{ category|capitalize }}{% endif %}</h1>
+{% else %}<h1 class="sr-only">Top stories</h1>{% endif %}
 {% if news %}
-<div class="grid">
-  {% for a in news %}{{ story(a, 'regular') }}{% endfor %}
+{% set feature = category == 'general' and news|length >= 4 %}
+{% if feature %}
+<div class="front">
+  {{ story(news[0], 'lead', 0) }}
+  <section class="rundown" aria-label="In focus">
+    <div class="section-head"><h2>{{ glyph('feed',25) }} In focus</h2><span class="edition-date"></span></div>
+    {% for a in news[1:4] %}{{ story(a, 'side', loop.index) }}{% endfor %}
+  </section>
 </div>
+{% endif %}
+{% if not feature or news|length > 4 %}
+<div class="section-head latest">
+  <h2 id="feed-title">{{ glyph('news',25) }} {{ 'Latest headlines' if category != 'search' else 'Matching stories' }}</h2>
+  <div class="switch" role="group" aria-label="Headline layout">
+    <button id="cards-view" aria-label="Grid view" title="Grid view" aria-pressed="true">{{ glyph('general',18) }}</button>
+    <button id="rows-view" aria-label="List view" title="List view" aria-pressed="false">{{ glyph('list',20) }}</button>
+  </div>
+</div>
+<section class="grid" aria-labelledby="feed-title">
+  {% for a in (news[4:] if feature else news) %}{{ story(a, 'regular', loop.index0 + (4 if feature else 0)) }}{% endfor %}
+</section>
+{% endif %}
 {% else %}
-<p>No headlines available. Try another topic or search.</p>
+<div class="empty-feed">{{ glyph('news',44) }}
+  <h2>{{ 'No matching headlines' if category == 'search' else 'Headlines are unavailable' }}</h2>
+  <p>Try another topic or search for a different headline.</p>
+  <a class="check" href="/">{{ glyph('refresh',18) }} Reload top stories</a>
+</div>
 {% endif %}
 {% endblock %}

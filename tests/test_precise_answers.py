@@ -64,9 +64,10 @@ class PreciseAnswers(unittest.TestCase):
     def test_news_explanation_preserves_verdict(self):
         with patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": "test"}), \
                 patch("services.story_summary.generate",
-                      return_value=[dict(text="The closure followed a pipe failure.", ids=[1])]):
+                      return_value=[dict(text="The closure followed a pipe failure.", ids=[1,2])]):
             r = self.ask("The library closed.", "The library closed. A pipe failure caused the closure.")
-            self.assertIn("Supported.", r["summary"])
+            self.assertEqual("Supported", r["verdict"])
+            self.assertNotIn("Supported.", r["summary"])
             self.assertIn("pipe failure", r["summary"])
             self.assertEqual(r["summary_sources"], [1])
 
@@ -76,11 +77,11 @@ class PreciseAnswers(unittest.TestCase):
         denial = claim + " This claim is not true."
         r = self.ask(q, denial)
         self.assertEqual(r["claims"][0]["label"], "Contradicted")
-        self.assertIn("Contradicted", r["summary"])
-        self.assertEqual(r["summary_sources"], [1])
+        self.assertEqual("Contradicted", r["verdict"])
+        self.assertEqual(r["verdict_sources"], [1])
         self.assertEqual(self.ask(q, claim, denial)["claims"][0]["label"], "Mixed")
-        self.assertIn("Unverified", self.ask(q, "Kolkata Metro announced new fares.")["summary"])
-        self.assertIn("Supported", self.ask(claim + " True or false?", claim)["summary"])
+        self.assertIn("Unverified", self.ask(q, "Kolkata Metro announced new fares.")["verdict"])
+        self.assertIn("Supported", self.ask(claim + " True or false?", claim)["verdict"])
 
     def test_dates_and_abbreviations(self):
         r = self.ask("Kolkata Metro starts on 5 May.", "Kolkata Metro starts on 05 May.")
@@ -101,7 +102,7 @@ class PreciseAnswers(unittest.TestCase):
         text = "Cedar library opens a new reading room."
         for key in ("", "test"):
             with patch.dict("os.environ", {"NEWSGUARD_GEMINI_KEY": key}), \
-                    patch("services.story_summary.generate", return_value=[dict(text=text, ids=[1])]):
+                    patch("services.story_summary.generate", return_value=[dict(text=text, ids=[1,2])]):
                 result = self.ask("When does Cedar library open?", text)
                 self.assertNotIn("reading room", result["summary"])
                 self.assertFalse(result["summary_sources"])
