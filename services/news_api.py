@@ -592,15 +592,13 @@ def normalize_article(row):
     return article
 
 
-def get_top_headlines(category="general"):
+def get_top_headlines(category="general", *, reserve=None):
     # Coalesce concurrent refreshes for each public category.
     with _feed_locks.get(category, _other_lock):
-        return _fetch_headlines(category)
+        return _fetch_headlines(category, reserve=reserve)
 
 
-def _fetch_headlines(
-    category="general"
-):
+def _fetch_headlines(category="general", *, reserve=None):
     """
     Get top headlines from GNews.
 
@@ -648,10 +646,12 @@ def _fetch_headlines(
     seen = set()
     # Keep earlier pages if the provider runs out of results or quota.
     for page in range(1, 4):
+        if reserve is not None and not reserve():
+            break
         try:
             response = requests.get(
                 url, params={**params, "page": page},
-                headers=HEADERS, timeout=REQUEST_TIMEOUT, allow_redirects=False
+                headers=HEADERS, timeout=4, allow_redirects=False
             )
             if response.status_code != 200:
                 break

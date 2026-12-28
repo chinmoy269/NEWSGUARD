@@ -47,7 +47,8 @@ A search match means the checker found related coverage. The claim indicator cou
 | Browser | HTML, CSS, JavaScript, Tesseract.js 6.0.1 | Display stories, extract editable English and Bengali text from screenshots |
 | Web application | Python 3.12, Flask, Jinja | Serve pages, accept form submissions and return JSON |
 | HTTP and parsing | Requests, urllib3, Beautiful Soup, ElementTree | Call providers, read public HTML and parse RSS XML |
-| Discovery | GNews, Google News RSS, Tavily, optional publisher RSS | Retrieve candidate stories for the appropriate workflow |
+| Homepage feeds | Google News RSS, publisher RSS, GNews, NewsData.io | Combine public headlines, remove duplicates and select photos |
+| Search and verification | GNews, Google News RSS, Tavily, optional publisher RSS | Retrieve candidate stories for the appropriate workflow |
 | Evidence | Python regular expressions and text normalization | Compare statements with directly read passages |
 | Writing | Optional Gemini 3.5 Flash-Lite via REST | Compose an answer from selected passages |
 | Runtime | python-dotenv, in-memory caches, ThreadPoolExecutor | Load configuration, reuse results and overlap network calls |
@@ -77,6 +78,8 @@ Create a plain text file named `.env` beside `app.py`. Fill in only the settings
 
 ```dotenv
 GNEWS_API_KEY=
+NEWSDATA_API_KEY=
+NEWSGUARD_HOME_RSS=
 TAVILY_API_KEY=
 NEWSGUARD_GEMINI_KEY=
 NEWSGUARD_RSS=
@@ -84,12 +87,14 @@ NEWSGUARD_RSS=
 
 | Setting | Where to get it | Behaviour without it |
 | --- | --- | --- |
-| GNEWS_API_KEY | [GNews](https://gnews.io/) | Category feeds may be empty. RSS search and Check sources remain available. |
+| GNEWS_API_KEY | [GNews](https://gnews.io/) | Home feeds can still use RSS and NewsData.io. |
+| NEWSDATA_API_KEY | [NewsData.io free account](https://newsdata.io/documentation/get-api-key) | Home feeds can still use RSS and GNews. |
+| NEWSGUARD_HOME_RSS | Up to three comma-separated trusted HTTPS publisher RSS 2.0 URLs | Top stories will use the built-in feeds only. |
 | TAVILY_API_KEY | [Tavily](https://app.tavily.com/home) | The checker can fall back to Google News RSS with limited article text. |
 | NEWSGUARD_GEMINI_KEY | [Google AI Studio](https://aistudio.google.com/apikey) | Limited local topic summaries and evidence assessments remain available. |
 | NEWSGUARD_RSS | Optional publisher feed URLs | No custom feeds are queried. |
 
-Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTPS RSS 2.0 feed URLs you have permission to use. Only recent feed items are searched. No publisher feeds are enabled by default. These feeds supplement Tavily and homepage searches. No paid model or search subscription is required.
+Set `NEWSGUARD_RSS` in .env to a space-separated list of up to four trusted HTTPS RSS 2.0 feed URLs you have permission to use. Only recent feed items are searched. This setting supplements searches and is independent of the built-in homepage feeds. Use `NEWSGUARD_HOME_RSS` for extra homepage publishers. No paid model or search subscription is required.
 
 ### Start the application
 
@@ -113,8 +118,11 @@ Create a free-tier key in [Google AI Studio](https://aistudio.google.com/apikey)
 
 ```mermaid
 flowchart TD
-    A[Browser] --> B[Browse or search]
-    B --> C[Feed results]
+    A[Browser] --> B[Homepage and category feeds]
+    B --> H[Combine headlines and select article photos]
+    H --> C[Feed results]
+    A --> Q[Search headlines]
+    Q --> C
     C --> D[Article preview]
     A --> E[Check sources]
     E --> F[Validate input and extract text]
@@ -128,13 +136,33 @@ flowchart TD
     K --> P[Result page or JSON]
     N --> P
     O --> P
-    H --> P
 ```
 
 ## Browse and read
 
-- Top stories and the seven topic feeds request English headlines for India from GNews. Each uncached category can use up to three requests of ten stories each. Repeated article URLs are skipped. Availability and provider limits can reduce the count. Successful results are reused for ten minutes.
-- Search combines Google News RSS, optional English/Bengali GNews and configured publisher feeds. Aliases include Kolkata and Bigg Boss Bangla. Open a story to see its publisher, date and preview. If the feed excerpt is short, the reader tries to show up to three paragraphs and 1,400 characters from the public publisher page. The feed excerpt serves as a fallback.
+### Homepage and categories
+
+Top stories combines Indian, world and West Bengal coverage from Google News RSS, The Indian Express, The Hindu, The Times of India and any configured APIs. Seven topic tabs use category-specific feeds. NewsGuard removes duplicate URLs and normalized titles and shows up to 150 stories. **Load more stories** reveals up to 12 more from the same page without another provider request.
+
+The first 16 cards prioritize articles with photos. NewsGuard reads full images, thumbnails and image enclosures from publisher feeds. If a photo fails, the browser tries a different thumbnail from the same item when available. A story can still appear without a photo if the publisher omits or blocks it.
+
+### Homepage API setup and limits
+
+The built-in RSS feeds work without API keys. To add NewsData.io, put a dedicated free-plan key in `NEWSDATA_API_KEY` in the project-root `.env` and restart NewsGuard. Production uses `/etc/newsguard.env`. Only homepage and topic requests use this key. Check Sources and headline searches do not send queries to NewsData.io.
+
+| Provider | Refresh on demand | Limit per rolling 15 minutes | Limit per rolling 24 hours |
+|---|---|---:|---:|
+| Google News and publisher RSS | 10 minutes | No metered API calls | No metered API calls |
+| NewsData.io | 75 minutes | 25 requests | 180 requests |
+| GNews homepage | 8 hours | 12 requests | 72 requests |
+
+Each metered page counts before the request goes out, even if it times out. These limits apply to workers sharing the same ledger. They cannot account for usage by other apps, servers or standalone searches. Keep billing disabled and check each provider's terms before publishing.
+
+Public metered feed snapshots and reservation timestamps are shared across workers in `instance/home-feed.sqlite` or the systemd state directory. The feed can reuse a previous snapshot for up to 24 hours if a refresh fails. Each snapshot is replaced on success. No API keys or user searches are stored there. If the ledger is unavailable, metered feed requests stop. Deleting it resets local counters.
+
+### Headline search and previews
+
+Search combines Google News RSS, optional English/Bengali GNews and configured publisher feeds. Aliases include Kolkata and Bigg Boss Bangla. Open a story to see its publisher, date and preview. If the feed excerpt is short, the reader tries to show up to three paragraphs and 1,400 characters from the public publisher page. The feed excerpt serves as a fallback.
 - The original article link opens the publisher's story. Reading an article does not trigger source checking.
 
 ## Check sources
@@ -255,7 +283,7 @@ Send a JSON object with string fields. Blank input, a non-string input field or 
 
 ## Credentials and privacy
 
-- Flask reads local environment settings through python-dotenv. GNews uses the apikey query parameter, Tavily uses an Authorization bearer header and Gemini uses the x-goog-api-key header. Keep keys out of commits, screenshots and logs, including full request URLs.
+- Flask reads local environment settings through python-dotenv. NewsData.io uses the X-ACCESS-KEY header, GNews uses the apikey query parameter, Tavily uses an Authorization bearer header and Gemini uses the x-goog-api-key header. Keep keys out of commits, screenshots and logs, including full request URLs.
 - The local routes have no user authentication. Keep the development server on localhost. Production supports anonymous visitors. Add an identity gateway for a members-only deployment.
 - The article reader limits schemes and ports, rejects embedded credentials and non-public destinations, and connects to a checked IP. It checks redirect destinations again and verifies the original HTTPS hostname.
 - Searches send terms to external providers. Opening articles contacts publishers. OCR downloads external resources. Gemini receives selected text when enabled. Remove sensitive details before submission.
@@ -279,7 +307,8 @@ Model tests simulate responses. Passing CI does not establish live accuracy or a
 
 | Symptom | First check |
 | --- | --- |
-| Empty homepage | Check the GNews key, quota, selected category and network access. |
+| Empty homepage | Check RSS connectivity and the selected category. For metered feeds, check the keys, available quota and write access to the feed ledger. |
+| Missing photo | Check whether the feed includes an image or thumbnail and whether the publisher allows the browser to load it. |
 | Only headline links | Run the Tavily diagnostic and check publisher accessibility. |
 | Slow response | Separate search, article fetch and generation delays. The 45-second read timeout applies to Gemini alone. |
 | No generated answer | Check the dedicated Gemini setting, quota, passage quality and validation outcome. Never assume a draft was rejected from the label alone. |

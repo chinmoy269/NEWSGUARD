@@ -3,7 +3,7 @@
 set -euo pipefail
 export NEWSGUARD_PRODUCTION=1 NEWSGUARD_HOST=news.example.org NEWSGUARD_DISK_CACHE=0
 export NEWSGUARD_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-unset GNEWS_API_KEY NEWSGUARD_GEMINI_KEY TAVILY_API_KEY NEWSGUARD_RSS
+unset GNEWS_API_KEY NEWSDATA_API_KEY NEWSGUARD_HOME_RSS NEWSGUARD_GEMINI_KEY TAVILY_API_KEY NEWSGUARD_RSS
 root="$(mktemp -d)"
 trap 'kill "$proxy" "$backend" 2>/dev/null || true' EXIT
 proxy="" backend=""

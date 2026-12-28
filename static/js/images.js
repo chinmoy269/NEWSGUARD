@@ -14,15 +14,21 @@
     compactHeader.addEventListener("change", fitSearchHint);
     const pictures = document.querySelectorAll(".photo");
     function settle(image) {
-        if (image.naturalWidth) image.classList.add("ready");
-        else image.remove();
+        if (image.naturalWidth) {
+            image.classList.add("ready");
+            return;
+        }
+        const next = image.dataset.thumbnail;
+        const field = image.closest(".story")?.querySelector('input[name="image"]');
+        if (field) field.value = next || "";
+        if (next) {
+            delete image.dataset.thumbnail;
+            image.src = next;
+        } else image.remove();
     }
     for (const image of pictures) {
+        image.onload = image.onerror = () => settle(image);
         if (image.complete) settle(image);
-        else {
-            image.onload = () => settle(image);
-            image.onerror = () => image.remove();
-        }
     }
 
     const load = id("page-load");
@@ -132,6 +138,23 @@
         ], {duration:430, easing:"cubic-bezier(.2,.8,.24,1)", delay, fill:"backwards"});
     }
     if (grid) {
+        const more = id("more-stories");
+        if (more) {
+            const cards = [...grid.children];
+            const featured = stories.length - cards.length;
+            let shown = 0;
+            function reveal() {
+                const first = shown;
+                shown = Math.min(shown + 12, cards.length);
+                cards.forEach((card, index) => { card.hidden = index >= shown; });
+                id("feed-count").textContent = (featured + shown) + " of " + stories.length + " stories";
+                more.hidden = shown === cards.length;
+                if (first) cards[first].querySelector(".open").focus({preventScroll:true});
+            }
+            more.parentElement.hidden = false;
+            more.onclick = reveal;
+            reveal();
+        }
         function layout(rows) {
             grid.classList.toggle("rows", rows);
             id("rows-view").setAttribute("aria-pressed", String(rows));
@@ -142,7 +165,7 @@
         for (const name of ["rows-view", "cards-view"]) id(name).onclick = () => {
             const rows = name === "rows-view";
             if (rows === grid.classList.contains("rows")) return;
-            const items = [...grid.children].filter(card => card.getBoundingClientRect().top < innerHeight);
+            const items = [...grid.children].filter(card => !card.hidden && card.getBoundingClientRect().top < innerHeight);
             const before = items.map(card => card.getBoundingClientRect());
             layout(rows);
             if (reduced.matches || !grid.animate) return;
@@ -209,7 +232,7 @@
         catch { dialog.querySelector(".muted").textContent = "Storage unavailable. Articles stay on this page only."; }
         mark();
     }
-    for (const {item, button} of cards) button.onclick = () => toggle(item);
+    for (const {button} of cards) button.onclick = () => toggle(article(button.closest(".story")));
     mark();
     function renderSaved() {
         const list = id("saved-list");

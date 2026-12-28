@@ -13,7 +13,9 @@
   <div class="visual">
     <div class="fallback" aria-hidden="true">{{ glyph('news',48) }}<span>{{ publisher.name or 'NewsGuard' }}</span></div>
     {% if a.image and a.image.startswith(('https://','http://')) %}
-    <img class="photo" referrerpolicy="no-referrer" src="{{ a.image }}" alt="" {% if n == 0 %}fetchpriority="high"{% elif n > 3 %}loading="lazy"{% endif %}>
+    <img class="photo" referrerpolicy="no-referrer" src="{{ a.image }}" alt=""
+         {% if a.thumbnail is string and a.thumbnail.startswith('https://') %}data-thumbnail="{{ a.thumbnail }}"{% endif %}
+         {% if n == 0 %}fetchpriority="high"{% elif n > 3 %}loading="lazy"{% endif %}>
     {% endif %}
   </div>
   {% if style == 'lead' %}<span class="lead-label">{{ glyph('bolt',15) }} Top story</span>{% endif %}
@@ -66,9 +68,15 @@
     <button id="rows-view" aria-label="List view" title="List view" aria-pressed="false">{{ glyph('list',20) }}</button>
   </div>
 </div>
-<section class="grid" aria-labelledby="feed-title">
+<section class="grid" id="headline-grid" aria-labelledby="feed-title">
   {% for a in (news[4:] if feature else news) %}{{ story(a, 'regular', loop.index0 + (4 if feature else 0)) }}{% endfor %}
 </section>
+{% if category != 'search' and news|length > (16 if feature else 12) %}
+<div class="feed-more" hidden>
+  <span role="status" id="feed-count"></span>
+  <button type="button" id="more-stories" aria-controls="headline-grid">Load more stories {{ glyph('news',18) }}</button>
+</div>
+{% endif %}
 {% endif %}
 {% else %}
 <div class="empty-feed">{{ glyph('news',44) }}

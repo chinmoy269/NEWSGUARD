@@ -145,6 +145,10 @@ a.check:hover,#search-button:enabled:hover,#choice-save:hover { background:#ffe1
 .regular .copy { padding:20px }
 .regular h2 { font-size:clamp(19px,1.6vw,23px); font-weight:680; line-height:1.27; -webkit-line-clamp:3 }
 .grid.rows { grid-template-columns:1fr; gap:14px }
+.feed-more { display:grid; justify-items:center; gap:10px; margin-top:28px; color:var(--muted); font-size:14px }
+#more-stories { display:flex; align-items:center; gap:10px; min-height:46px; padding-inline:22px; border-radius:28px; background:var(--paper); border:1px solid var(--line); color:var(--ink) }
+#more-stories svg { color:var(--accent) }
+#more-stories:hover { border-color:var(--accent); transform:translateY(-2px) }
 .rows .regular { display:grid; grid-template-columns:24% minmax(0,1fr); align-items:center; padding:14px; gap:22px }
 .rows .regular .visual { border-radius:12px; aspect-ratio:1.85 }
 .rows .regular .copy { padding:0 42px 0 0 }
@@ -289,6 +293,14 @@ body:has(#page-load:not([hidden])):before { position:fixed; z-index:31; content:
   .lead { min-height:400px }
   .latest { margin:24px 0 14px }
 }
+@media screen {
+  :is(.side,.regular) .visual:not(:has(.photo)) { display:none }
+  :is(.side,.rows .regular):not(:has(.photo)) { grid-template-columns:minmax(0,1fr) }
+  .grid:not(.rows) .regular:not(:has(.photo)) .meta { padding-right:34px }
+  .grid:not(.rows) .regular:not(:has(.photo)) .save-story { top:9px; right:9px; background:var(--soft); color:var(--muted); border-color:var(--line) }
+  .grid:not(.rows) .regular:not(:has(.photo)) .save-story[aria-pressed=true] { --accent:inherit; color:var(--accent) }
+  .grid:not(.rows) .regular:not(:has(.photo)) { align-self:start }
+}
 @media (max-width:620px) {
   .wrap { width:92% }
   :is(a,button,summary) { -webkit-tap-highlight-color:#ffd03726 }
@@ -330,10 +342,6 @@ body:has(#page-load:not([hidden])):before { position:fixed; z-index:31; content:
   .meta time:before { margin-right:5px }
   .grid { grid-template-columns:1fr; gap:16px }
   .regular h2 { font-size:20px }
-  .grid:not(.rows) .regular .visual:not(:has(.photo)) { display:none }
-  .grid:not(.rows) .regular:not(:has(.photo)) .meta { padding-right:34px }
-  .grid:not(.rows) .regular:not(:has(.photo)) .save-story { top:9px; right:9px; background:var(--soft); color:var(--muted); border-color:var(--line) }
-  .grid:not(.rows) .regular:not(:has(.photo)) .save-story[aria-pressed=true] { --accent:inherit; color:var(--accent) }
   .rows .regular { grid-template-columns:28% minmax(0,1fr); gap:12px; padding:12px }
   .rows .regular .visual { height:98px; aspect-ratio:auto }
   .rows .regular .copy { padding:0 }
