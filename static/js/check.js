@@ -11,8 +11,44 @@ function showPreview(file) {
 
 function setInput(text) {
     byId("query").value = text.slice(0, 20000);
+    syncQuery();
     byId("query").focus();
 }
+
+function syncQuery() {
+    const input = byId("query");
+    byId("clear-query").hidden = !input.value && byId("image-review").hidden && byId("transcribe").hidden;
+    input.setCustomValidity?.(input.value && !input.value.trim() ? "Enter a question or text to search." : "");
+}
+byId("query").addEventListener("input", syncQuery);
+byId("query").addEventListener("keydown", event => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !byId("search-button").disabled) {
+        event.preventDefault();
+        byId("lookup-form").requestSubmit();
+    }
+});
+syncQuery();
+
+function setBusy(busy) {
+    byId("query").readOnly = busy;
+    byId("lookup-form").querySelectorAll?.("button, select, input[type=file]").forEach(control => {
+        control.disabled = busy;
+    });
+    byId("search-button").disabled = busy;
+    syncQuery();
+}
+
+byId("clear-query").onclick = () => {
+    setInput("");
+    byId("media-status").textContent = byId("ocr-status").textContent = "";
+    byId("image-review").hidden = byId("transcribe").hidden = true;
+    byId("raw-ocr").textContent = "";
+    byId("frames").replaceChildren();
+    byId("preview").removeAttribute("src");
+    URL.revokeObjectURL(previewURL);
+    document.dispatchEvent(new Event("ng-clear"));
+    syncQuery();
+};
 
 const historyKey = "newsguard.searches.v1";
 function savedQueries(action) {
@@ -29,19 +65,31 @@ function savedQueries(action) {
             window.localStorage?.removeItem(historyKey);
         }
         byId("saved").replaceChildren();
+        byId("open-history").dataset.saved = String(entries.length > 0);
+        byId("save").disabled = !text || entries[0] === text;
+        byId("clear").disabled = !entries.length;
+        byId("history-status").textContent = entries.length
+            ? (action === "save" ? "Query saved." : "") : "No saved queries.";
         for (const entry of entries) {
             const li = document.createElement("li");
             const button = document.createElement("button");
             button.textContent = entry.slice(0, 120);
-            button.onclick = () => setInput(entry);
+            button.onclick = () => {
+                byId("history").close();
+                setInput(entry);
+            };
             li.append(button);
             byId("saved").append(li);
         }
-        if (!entries.length) byId("saved").textContent = "No saved searches.";
     } catch {
-        byId("saved").textContent = "Browser storage unavailable.";
+        byId("history-status").textContent = "Browser storage unavailable.";
     }
 }
+byId("open-history").onclick = () => {
+    savedQueries();
+    byId("history").showModal();
+};
+byId("close-history").onclick = () => byId("history").close();
 byId("save").onclick = () => savedQueries("save");
 byId("clear").onclick = () => savedQueries("clear");
 savedQueries();
@@ -64,6 +112,7 @@ function update(event) {
         progressBox.replaceChildren();
         // Trusted same-origin Jinja fragment with automatic escaping.
         byId("report").innerHTML = event.html;
+        byId("scan").hidden = true;
         byId("report").scrollIntoView({block:"start"});
         return;
     }
@@ -83,7 +132,10 @@ if (window.TextDecoderStream && window.fetch) {
     byId("lookup-form").onsubmit = async e => {
         e.preventDefault();
         if (byId("search-button").disabled) return;
-        byId("search-button").disabled = true;
+        setBusy(true);
+        byId("scan").hidden = false;
+        byId("scan").scrollIntoView({block:"nearest"});
+        byId("search-label").textContent = "Searching…";
         byId("report").replaceChildren();
         progressBox.textContent = "Searching for reports…";
         try {
@@ -106,7 +158,9 @@ if (window.TextDecoderStream && window.fetch) {
         } catch (error) {
             progressBox.textContent = error.message;
         } finally {
-            byId("search-button").disabled = false;
+            byId("scan").hidden = true;
+            byId("search-label").textContent = "Search sources";
+            setBusy(false);
         }
     };
 }

@@ -1,0 +1,31 @@
+{# Edit the description and navigation here to update every NewsGuard page. #}
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-columns">
+      <div class="footer-about">
+        <a class="brand" href="/" aria-label="NewsGuard home">
+          <img src="/static/favicon.svg" width="38" height="42" alt="">
+          <span>News<b>Guard</b></span>
+        </a>
+        <p>Follow the headlines, compare reports and see which sources support a story.</p>
+      </div>
+      <nav class="footer-links" aria-label="Explore NewsGuard">
+        <h2>Explore</h2>
+        <a href="/">Top stories</a>
+        <a href="/?category=world">World news</a>
+        <a href="/detect">Check sources</a>
+      </nav>
+      <nav class="footer-links" aria-label="Privacy and terms">
+        <h2>Privacy &amp; terms</h2>
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms &amp; conditions</a>
+        <button type="button" data-choices aria-haspopup="dialog">Privacy choices {{ glyph('privacy', 16) }}</button>
+      </nav>
+    </div>
+    <div class="footer-credits">
+      <span>© <span id="footer-year">2026</span> NewsGuard</span>
+      <span id="choice-status" role="status">News photos load automatically.</span>
+      <span class="footer-motto">{{ glyph('spark', 17) }} Stay curious. Check the facts.</span>
+    </div>
+  </div>
+</footer>

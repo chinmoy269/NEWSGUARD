@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 import unittest
 from unittest.mock import MagicMock, patch
@@ -23,6 +24,8 @@ def result(text=None, title="River bridge repairs"):
                            "NEWSGUARD_RSS": ""})
 class TavilyTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(t, "_budget", None))
+        self.enterContext(patch.object(t, "_retry_at", 0.0))
         self.client = opted_in(app)
         t.cached.cache_clear()
         self.addCleanup(t.cached.cache_clear)
@@ -59,6 +62,8 @@ class TavilyTests(unittest.TestCase):
     def test_both_routes_and_cache(self, request, clock):
         request.side_effect = [usage(), dict(results=[result("The River bridge closed for repairs.")])]
         data = dict(query="Why did the River bridge close?")
+        self.enterContext(patch("services.story_summary.generate", return_value=[
+            dict(text="The closure allowed repairs to the River bridge.", ids=[1])]))
         r = self.client.post("/api/detect", json=data).json
         self.assertEqual(r["summary_sources"], [1])
         self.assertIn("repairs", r["summary"])
@@ -82,14 +87,114 @@ class TavilyTests(unittest.TestCase):
             request.return_value = data
             self.assertFalse(t.search(["one"])[0])
             self.assertEqual(request.call_count, 1)
-        request.side_effect = [usage(plan_usage=999), dict(results=[result()]), usage(plan_usage=1000)]
+        request.reset_mock()
+        request.side_effect = [usage(plan_usage=999), dict(results=[result()])]
         rows, notices = t.search(["one", "two", "three"])
         self.assertEqual(len(rows), 1)
         self.assertIn("exhausted", " ".join(notices))
+        self.assertEqual([c.args[0] for c in request.call_args_list], ["usage", "search"])
+
+    @patch("services.tavily_search.request")
+    def test_one_check_covers_distinct_queries_and_cache_hits(self, request):
+        request.side_effect = lambda path, *args: usage(plan_usage=20) if path == "usage" else dict(results=[result()])
+        with patch.object(t.time, "time", return_value=1800000000):
+            for i in range(12):
+                self.assertTrue(t.search([str(i)])[0])
+            self.assertTrue(t.search(["0"])[0])
+        self.assertEqual([c.args[0] for c in request.call_args_list], ["usage"] + ["search"] * 12)
+        self.assertEqual(t.budget_snapshot()["used"], 32)
+        self.assertNotIn("fake-test-key", str(t.budget_snapshot()))
+
+    @patch("services.tavily_search.request")
+    def test_expiry_requires_fresh_confirmation(self, request):
+        request.side_effect = [usage(), dict(results=[result()]), dict(results=[result()]),
+                               t.Unavailable("offline"), usage(current_plan="paid")]
+        with patch.object(t.time, "monotonic", return_value=100) as clock:
+            self.assertTrue(t.search(["a"])[0])
+            clock.return_value = 699
+            self.assertTrue(t.search(["b"])[0])
+            clock.return_value = 700
+            self.assertIsNone(t.budget_snapshot())
+            self.assertFalse(t.search(["c"])[0])
+            self.assertFalse(t.search(["d"])[0])
+        self.assertEqual([c.args[0] for c in request.call_args_list],
+                         ["usage", "search", "search", "usage", "usage"])
+
+    @patch("services.tavily_search.request")
+    def test_key_limit_and_rotation(self, request):
+        request.side_effect = [dict(usage(), key=dict(usage=4, limit=5)), dict(results=[result()]),
+                               usage(paygo_limit=10)]
+        rows, notices = t.search(["a", "b"])
+        self.assertEqual(len(rows), 1)
+        self.assertIn("key allowance exhausted", notices[0])
+        with patch.dict("os.environ", {"TAVILY_API_KEY": "another-test-key"}):
+            self.assertIsNone(t.budget_snapshot())
+            self.assertFalse(t.search(["a"])[0])
+        self.assertEqual([c.args[0] for c in request.call_args_list], ["usage", "search", "usage"])
+
+    @patch("services.tavily_search.request")
+    def test_timeout_still_reserves_last_credit(self, request):
+        request.side_effect = [usage(plan_usage=999), t.Unavailable("timeout")]
+        self.assertFalse(t.search(["a"])[0])
+        self.assertIn("exhausted", t.search(["b"])[1][0])
+        self.assertEqual(request.call_count, 2)
+
+    @patch("services.tavily_search.request")
+    def test_concurrent_last_credit_and_next_window(self, request):
+        request.side_effect = [usage(plan_usage=999), dict(results=[result()]),
+                               usage(plan_usage=0), dict(results=[result()])]
+        with patch.object(t.time, "monotonic", return_value=100) as clock:
+            with ThreadPoolExecutor(max_workers=4) as workers:
+                replies = list(workers.map(t.search, [["a"], ["b"], ["c"], ["d"]]))
+            self.assertEqual(sum(bool(rows) for rows, _ in replies), 1)
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(t.budget_snapshot()["used"], 1000)
+            clock.return_value = 700
+            self.assertTrue(t.search(["new"])[0])
+            self.assertEqual(t.budget_snapshot()["used"], 1)
+        self.assertEqual([c.args[0] for c in request.call_args_list],
+                         ["usage", "search", "usage", "search"])
+
+    @patch("services.tavily_search.request")
+    def test_usage_rate_limit_does_not_allow_an_unchecked_search(self, request):
+        request.side_effect = [t.RateLimited("usage", None), usage(), dict(results=[result()])]
+        with patch.object(t.time, "monotonic", return_value=100) as clock:
+            self.assertIn("429", t.search(["a"])[1][0])
+            clock.return_value = 699
+            self.assertIn("429", t.search(["b"])[1][0])
+            self.assertIsNone(t.budget_snapshot())
+            self.assertEqual(request.call_count, 1)
+            clock.return_value = 700
+            self.assertTrue(t.search(["c"])[0])
+        self.assertEqual([c.args[0] for c in request.call_args_list], ["usage", "usage", "search"])
+
+    @patch("services.tavily_search.request")
+    def test_denial_invalidates_allowance(self, request):
+        request.side_effect = [usage(), t.AccessDenied("blocked"), usage(plan_usage=1000)]
+        self.assertFalse(t.search(["a"])[0])
+        self.assertIsNone(t.budget_snapshot())
+        self.assertFalse(t.search(["b"])[0])
+        self.assertEqual(request.call_args.args[0], "usage")
+
+    @patch("services.tavily_search.request")
+    def test_rate_limit_respects_retry_after_and_keeps_cached_results(self, request):
+        request.side_effect = [usage(), dict(results=[result()]), t.RateLimited("search", "30"),
+                               dict(results=[result()])]
+        with patch.object(t.time, "monotonic", return_value=100) as clock:
+            self.assertTrue(t.search(["first"])[0])
+            self.assertIn("429", t.search(["second"])[1][0])
+            clock.return_value = 129
+            self.assertTrue(t.search(["first"])[0])
+            self.assertIn("429", t.search(["third"])[1][0])
+            self.assertEqual(request.call_count, 3)
+            clock.return_value = 130
+            self.assertTrue(t.search(["third"])[0])
+        self.assertEqual(t.RateLimited("usage", None).delay, 600)
 
     @patch("services.tavily_search.requests.request")
     def test_errors_and_fallback(self, http):
         for code in (401, 403, 429, 432, 500, 302):
+            t._retry_at = 0
             http.return_value.__enter__.return_value.status_code = code
             r = self.client.post("/api/detect", json=dict(query="River bridge")).json
             self.assertIn("RSS fallback", " ".join(r["notices"]))
@@ -122,8 +227,9 @@ class TavilyTests(unittest.TestCase):
     def test_bad_data_and_cap(self, request):
         request.side_effect = [usage(), dict(results=None)]
         self.assertIn("results list", t.search(["bad"])[1][0])
-        request.side_effect = [usage(), dict(results=[])] * 2
+        request.side_effect = [dict(results=[])] * 2
         self.assertFalse(t.search(["a","a","b","c"])[0])
+        self.assertEqual([c.args[0] for c in request.call_args_list], ["usage", "search", "search", "search"])
         for url in ("javascript:alert(1)", "http://127.0.0.1", "https://user:pass@example.org", "http://["):
             self.assertIsNone(t.normalize(dict(url=url, title="sample")))
         self.assertFalse(t.normalize(result("River bridge repairs"))["extracted"])

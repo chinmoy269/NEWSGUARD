@@ -1,24 +1,34 @@
   <section class="findings" aria-labelledby="summary">
     <h2 id="summary">News summary</h2>
-    {% set basis = result.summary_basis %}
-    {% if result.summary_rejected or 'excerpts' in basis or 'Related passages' in basis %}
-      <p class="muted">Source excerpts · No generated answer</p>
-    {% elif basis.startswith('Insufficient evidence') %}<p class="muted">Insufficient evidence</p>
-    {% elif basis in ['Headline only', 'Different accounts', 'Clarification needed', 'Submitted story · Unverified'] %}
-      <p class="muted">{{ basis }}</p>
-    {% endif %}
-    <p dir="auto">{% for part in result.summary_parts %}
-      {{ part.text }}
-      {% for n in part.refs %}
+    <p dir="auto" class="summary-text">{{ result.summary_parts|map(attribute='text')|join(' ') }}</p>
+    {% set citations = result.summary_parts|map(attribute='refs')|sum(start=[])|unique|list %}
+    {% if citations %}
+    <details class="summary-passages">
+      <summary>Read supporting passages</summary>
+      {% for n in citations %}
+        {% set source = result.sources[n-1] %}
         <a href="#source-{{ n }}" aria-label="Source {{ n }}">[{{ n }}]</a>
+        {% for line in source.summary_quotes %}
+          <blockquote dir="auto">{{ line }}</blockquote>
+        {% endfor %}
       {% endfor %}
-    {% endfor %}</p>
-    {% if result.headline_check %}<p><b>Headline and article</b> · {{ result.headline_check }}. This compares the submitted page with itself.</p>{% endif %}
+    </details>
+    {% endif %}
     <hr>
     <h2>Verification</h2>
-    {% if not result.sources %}<h3>NO MATCH FOUND</h3>{% else %}<p class="meta">{{ result.status }} · Related coverage</p>{% endif %}
+    {% if result.verdict %}
+    <div class="verdict" data-verdict="{{ result.verdict }}">
+      <small>{{ result.search_type }}</small>
+      <h3>{{ result.verdict }}</h3>
+      <p>{{ result.assessment }}</p>
+    </div>
+    {% endif %}
+    {% if result.headline_check %}<p><b>Headline and article</b> · {{ result.headline_check }}. This compares the submitted page with itself.</p>{% endif %}
+    <p class="meta">{{ result.sources|length }} source links · {{ result.sources|selectattr("duplicate_of")|list|length }} likely copies excluded</p>
     {% set n = result.claims|length %}
-    {% if result.distinct_domains is defined %}
+    {% if not n and result.coverage_domains is defined %}
+    <p>{{ result.coverage_domains }} distinct domains with relevant passages. Separate domains may share reporting.</p>
+    {% elif result.distinct_domains is defined %}
     <p>{{ result.distinct_domains }} distinct domains read after copy filtering. Separate domains may share reporting.</p>
     {% endif %}
     {% if n %}
@@ -44,7 +54,6 @@
       <li id="claim-{{ loop.index }}" class="{{ c.label }}" tabindex="-1">
         <strong>{{ c.label }}</strong> · {{ c.text }}
         {% if not c.refs %}<small>No matching direct passage.</small>{% endif %}
-        {% for r in c.refs %}<a href="#source-{{ r.number }}" aria-label="{{ r.label }} by source {{ r.number }}">[{{ r.number }}]</a> {% endfor %}
       </li>
     {% endfor %}</ol>
     {% endif %}
@@ -73,22 +82,20 @@
       {% if item.duplicate_of %}<p>Likely copy of <a href="#source-{{ item.duplicate_of }}">[{{ item.duplicate_of }}]</a>. Excluded from the summary.</p>{% endif %}
       <h3><a href="{{ item.url if item.url is string and item.url.startswith(('https://','http://')) else '#' }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
       <p>{{ item.reason|replace('Tavily page text', 'Page text') }}{% if item.group != loop.index %} · Same headline as [{{ item.group }}]{% endif %}</p>
-      {% if item.summary_quotes %}<details><summary>Passages used in the summary</summary>
-        {% for line in item.summary_quotes %}<blockquote dir="auto">{{ line }}</blockquote>{% endfor %}
-      </details>{% endif %}
+      {% if item.summary_quotes %}<a href="#summary">Used in the news summary</a>{% endif %}
       {% for passage in item.passages %}
       <details><summary>Claim {{ passage.claim }} · {{ passage.label }} · Read passage</summary>
         <blockquote>{{ passage.text }}</blockquote>
       </details>
       {% endfor %}
     </article>
-    {% else %}<p>No qualifying links. Try a specific place, date or name.</p>{% endfor %}
+    {% else %}<p>No qualifying links found.</p>{% endfor %}
   </section>
 
   <section class="findings">
     <h2>Limits of this check</h2>
     <p>Names, dates, translations and paraphrases may be missed. Publisher labels describe domains only. Open the passages to review the context.</p>
-    {% if result.budget %}<p>Last reported search usage before a request · {{ result.budget.used }} of {{ result.budget.limit }} credits</p>{% endif %}
+    {% if result.budget %}<p>Estimated search usage including local requests · {{ result.budget.used }} of {{ result.budget.limit }} credits</p>{% endif %}
     {% for notice in result.notices if not notice.startswith("Tavily Search returned") %}
       <p>{{ notice|replace("Tavily","Search provider")|replace("TAVILY_API_KEY","the search key") }}</p>
     {% endfor %}

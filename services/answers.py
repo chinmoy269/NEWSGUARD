@@ -105,39 +105,42 @@ def verification_request(text):
     return (match[1] or match[2]).strip(" ?!.") if match else None
 
 
-def verdict(claims, sources):
+def verdict(claims, sources, digest):
+    """Use direct claim comparisons for verdicts. A generated answer is never proof."""
+    refs = sorted({r["number"] for c in claims for r in c["refs"]})
+    def result(label, reason):
+        return dict(verdict=label, assessment=reason, verdict_sources=refs)
+
+    if not sources:
+        return result("No evidence found", "The search returned no relevant reports. This does not establish that the claim is false.")
     if not claims:
-        return direct("Unverified. I couldn’t identify a specific statement to check. Paste the exact claim.",
-                      "Insufficient evidence", [])
-    refs = [r["number"] for c in claims for r in c["refs"]]
-    if len(claims) == 1:
-        label = claims[0]["label"]
-        if label == "Mixed":
-            text = "The evidence is mixed. Some passages support the claim and others contradict it."
-        elif label == "Unresolved":
-            text = "Unverified. I couldn’t find a direct passage that confirms or contradicts the claim."
-        elif label == "Supported":
-            text = "Supported. The claim matches a direct statement in the cited reporting."
-        else:
-            passage = next(p["text"] for p in sources[refs[0]-1]["passages"] if p["label"] == "Contradicted")
-            if re.search(r"\b(?:false|incorrect|not true|a myth)\b", passage, re.I):
-                text = "Contradicted. The report explicitly rejects the claim."
-            else:
-                text = "Contradicted. The report gives a different account. Expand the cited passage to compare."
-    else:
-        text = "Of the claims checked, " + ", ".join(
-            f"{sum(c['label'] == label for c in claims)} {description}"
-            for label, description in (("Supported", "were supported"), ("Contradicted", "were contradicted"),
-                                       ("Mixed", "had conflicting evidence"), ("Unresolved", "remain unverified"))) + "."
-    return direct(text, "Evidence assessment", refs)
+        refs = digest.get("coverage_sources", digest["summary_sources"])
+        if digest["summary_basis"] == "Different accounts":
+            return result("Mixed evidence", "The cited reports disagree about the same detail.")
+        if refs:
+            return result("Relevant coverage found", "These sources cover the topic. No individual claim was scored.")
+        return result("Unverified", "The available links did not establish the requested details.")
 
-
-def explain_verdict(assessment, explanation):
-    """Keep evidence labels independent of generated prose and retain citations."""
-    if not explanation["summary_basis"].startswith("Gemini answer"):
-        return assessment
-    assessment["summary_parts"].extend(explanation["summary_parts"])
-    assessment["summary"] += " " + explanation["summary"]
-    refs = sorted(set(assessment["summary_sources"] + explanation["summary_sources"]))
-    assessment.update(summary_sources=refs, summary_source=refs[0] if refs else None)
-    return assessment
+    labels = {c["label"] for c in claims}
+    if "Mixed" in labels:
+        return result("Mixed evidence", "Direct passages both support and dispute the same statement.")
+    if {"Supported", "Contradicted"} <= labels:
+        return result("Partially true", "Separate statements have supporting and contradicting evidence. See each claim below.")
+    if labels == {"Supported"}:
+        return result("Supported", "Direct reporting supports each sampled statement.")
+    if labels == {"Contradicted"}:
+        if len(claims) == 1:
+            for n in refs:
+                source = sources[n-1]
+                if source.get("category") != "Fact-check publisher":
+                    continue
+                for passage in source["passages"]:
+                    if passage["label"] != "Contradicted":
+                        continue
+                    text = passage["text"].lower().rstrip(" .!")
+                    if text.endswith(" is misleading") or text.startswith("misleading claim:"):
+                        return result("Misleading", "A cited fact-check explicitly identifies the claim as misleading.")
+                    if text.endswith((" is false", " is not true")) or text.startswith("false claim:"):
+                        return result("False", "A cited fact-check explicitly rejects this exact statement.")
+        return result("Contradicted", "The cited passages give a different account of the sampled statements.")
+    return result("Unverified", "At least one statement lacks a direct passage that supports or contradicts it.")

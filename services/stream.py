@@ -26,7 +26,9 @@ def stream_report():
     def run():
         try:
             queue.put(dict(result=check_news(query, progress=progress, allow_ai=allow_ai)))
-        except (ValueError, SearchUnavailable) as exc:
+        except SearchUnavailable as exc:
+            queue.put(dict(error=str(exc), verdict="Search unavailable"))
+        except ValueError as exc:
             queue.put(dict(error=str(exc)))
         except Exception:
             queue.put(dict(error="Could not complete this check. Try a shorter query."))

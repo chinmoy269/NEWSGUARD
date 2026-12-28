@@ -13,25 +13,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt playwright
       - run: python -m unittest discover -s tests -v
-      - name: Live IPL listing probe
-        continue-on-error: true
-        run: |
-          python - <<'PY'
-          from app import app
-          from services.ipl_roles import current_captain
-          question = "IS HARDIK PANDYA KKR CAPTAIN"
-          if not current_captain(question):
-              from services.article_reader import read_article_page
-              page = read_article_page("https://www.iplt20.com/teams/kolkata-knight-riders")
-              print(repr(str(page.title)[:150]))
-              import re
-              for node in page.find_all(string=re.compile("Captain", re.I))[:3]:
-                  print(repr(node.parent.parent.get_text(" ", strip=True)[:180]))
-              raise ValueError("IPL listing unavailable")
-          html = app.test_client().post("/detect", data={"query": question, "ng_terms":"v1", "ng_search":"v1"}).get_data(as_text=True)
-          assert "Official team listing" in html and "#source-1" in html
-          print("IPL live result", current_captain(question)["summary"])
-          PY
+      - run: python benchmark_questions.py
       - name: Live regional article probe
         continue-on-error: true
         run: |
@@ -85,23 +67,27 @@ jobs:
                       assert page.request.get("http://127.0.0.1:5000" + path).ok
                   page.get_by_role("button", name="Read Article").first.click()
                   expect(page.locator("#choices")).to_be_visible()
-                  expect(page.locator("#allow-ai")).not_to_be_checked()
+                  expect(page.locator("#allow-all")).not_to_be_checked()
                   page.locator("#choice-decline").click()
-                  expect(page.locator("#latest")).to_be_visible()
+                  expect(page.locator("#feed-title")).to_be_visible()
                   page.get_by_role("button", name="Read Article", exact=False).first.click()
-                  page.locator("#allow-terms").check()
-                  page.locator("#allow-search").check()
+                  page.locator("#allow-all").check()
                   page.locator("#choice-save").click()
                   assert page.get_by_role("link", name="Read full article").get_attribute("href") == news[0]["url"]
                   assert "01 Dec 2026" in page.locator("main").inner_text()
                   assert page.get_by_text("Original Source").count() == 1
                   assert page.get_by_text("Analyze Article").count() == 0
                   page.screenshot(path=str(out/"article.png"), full_page=True)
-              page.get_by_role("link", name="Check sources").click()
-              expect(page.locator("#picture")).to_be_disabled()
-              page.locator("#enable-media").click()
-              page.locator("#allow-media").check()
-              page.locator("#choice-save").click()
+              page.locator(".mast a.check").click()
+              expect(page.locator("#checker-intro")).to_be_hidden()
+              expect(page.locator("#picture")).to_be_enabled()
+              page.locator("#appearance").click()
+              expect(page.locator("html")).to_have_attribute("data-theme", "light")
+              page.reload()
+              expect(page.locator("html")).to_have_attribute("data-theme", "light")
+              page.locator("#open-history").click()
+              expect(page.locator("#history")).to_be_visible()
+              page.locator("#close-history").click()
               report["browser_form"] = "passed"
               for width in [1280, 390]:
                   page.set_viewport_size({"width":width,"height":900})
@@ -127,7 +113,7 @@ jobs:
                   extracted = page.locator("#query").input_value()
                   assert expected in extracted, (language, extracted, page.locator("#ocr-status").text_content())
                   report["ocr_"+language] = extracted
-              sample = dict(summary_basis="Gemini answer", status="MATCH FOUND", claims=[],
+              sample = dict(verdict="Relevant coverage found", summary_basis="Gemini answer", status="MATCH FOUND", claims=[],
                             summary_parts=[dict(text="The library reopened on Monday.", refs=[1])],
                             notices=["Tavily Search returned source links."],
                             sources=[dict(title="Library reopens", publisher="Sample Daily", date="",
@@ -137,28 +123,29 @@ jobs:
                   page.get_by_role("button", name="Search sources").click()
                   box = page.locator('[aria-labelledby="summary"]')
                   assert "Sample Daily" not in box.inner_text()
+                  box.locator("summary").click()
                   assert box.locator('a[href="#source-1"]').inner_text() == "[1]"
-                  assert "Monday" in box.inner_text() and "MATCH FOUND" in box.inner_text()
+                  assert "Monday" in box.inner_text() and "Relevant coverage found" in box.inner_text()
                   assert all(word not in box.inner_text() for word in ("Gemini", "Tavily", "Strict wording"))
                   for width in (390, 1280):
                       page.set_viewport_size({"width": width, "height": 900})
                       page.screenshot(path=str(out/f"results-{width}.png"), full_page=True)
-              with patch("services.detector_service.search_google_news_rss", return_value=[]):
+              with patch("services.detector_service.discover", return_value=([], [])):
                   page.locator("#query").fill("Test headline edited after OCR")
                   page.get_by_role("button", name="Search sources").click()
-                  page.get_by_role("heading", name="NO MATCH FOUND").wait_for()
-              with patch("services.detector_service.search_google_news_rss", side_effect=OSError()):
+                  page.get_by_role("heading", name="No evidence found").wait_for()
+              with patch("services.detector_service.discover", side_effect=OSError()):
                   page.locator("#query").fill("Test search failure")
                   page.get_by_role("button", name="Search sources").click()
-                  page.get_by_text("News search is unavailable. Please try again later.").wait_for()
+                  page.get_by_text("Search unavailable. Please try again later.").wait_for()
               report["edited_text_and_failure"] = "passed"
-              page.get_by_role("button", name="Privacy choices").click()
+              page.locator(".mast [data-choices]").click()
               page.locator("#choice-decline").click()
               expect(page.locator("#picture")).to_be_disabled()
               page.locator("#query").fill("No consent")
               page.get_by_role("button", name="Search sources").click()
               expect(page.locator("#choices")).to_be_visible()
-              expect(page.locator("#allow-search")).not_to_be_checked()
+              expect(page.locator("#allow-all")).not_to_be_checked()
               browser.close()
           server.shutdown()
           (out/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
