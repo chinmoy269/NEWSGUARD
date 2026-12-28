@@ -5,10 +5,11 @@ from services import news_api
 
 
 class FeedTests(unittest.TestCase):
+    @patch("app.get_top_headlines", side_effect=news_api.get_top_headlines)
     @patch.dict(news_api._gnews_cache, clear=True)
     @patch.object(news_api, "GNEWS_API_KEY", "test")
     @patch.object(news_api.requests, "get")
-    def test_bad_metadata_does_not_break_homepage(self, get):
+    def test_bad_metadata_does_not_break_homepage(self, get, headlines):
         from app import app
         get.return_value = Mock(status_code=200, json=lambda: {"articles": [
             {"title": "Metro timetable", "publishedAt": 123, "image": {}, "source": "Daily"},

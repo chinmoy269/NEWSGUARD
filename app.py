@@ -5,7 +5,7 @@ from services.article_reader import article_preview
 from flask import Flask, g, redirect, render_template, request, url_for
 
 from services.detector_service import SearchUnavailable, check_news
-from services.news_api import get_top_headlines
+from services.home_feed import get_top_headlines
 
 from services.stream import stream_report
 from collections import deque
